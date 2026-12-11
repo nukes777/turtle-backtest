@@ -2,7 +2,7 @@
 """터틀 백테스트 사이트의 시세 데이터를 최신으로 갱신한다 (파이썬 표준 라이브러리만 사용).
 
 같은 파일을 두 곳에서 쓴다.
-- claude.ai 아티팩트 판: 사이트 주인 계정의 예약 작업이 하루 두 번 새 세션을 열고, 그 세션이 아티팩트에서
+- claude.ai 아티팩트 판: 사이트 주인 계정의 예약 작업이 4시간봉이 끝난 1분 뒤마다(하루 여섯 번) 새 세션을 열고, 그 세션이 아티팩트에서
   이 파일(updater/update_data.txt)을 내려받아 아래 순서로 실행한다.
 - GitHub Pages 판: 공개 저장소의 GitHub Actions 작업이 scripts/pages.py 로 이 파일(updater/update_data.py)의
   build() 를 부른다 (github_pages/ 와 docs/github_pages.md).
@@ -58,7 +58,7 @@ BINANCE = "https://data.binance.vision/data"
 FUNDING_STEP = 8 * 3600
 FUNDING_DEFAULT = 0.0001
 USER_AGENT = "turtle-backtest-updater/1.0"
-LOG_KEEP = 60                                   # 갱신 기록 보관 개수 (하루 두 번이면 약 한 달)
+LOG_KEEP = 60                                   # 갱신 기록 보관 개수 (하루 여섯 번이면 열흘)
 
 # ---------------------------------------------------------------------------- TBT3 (turtle_bt/data.py 와 같은 형식)
 MAGIC = b"TBT3"

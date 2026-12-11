@@ -1383,18 +1383,28 @@
     }
     $("verifyNote").textContent = (v.generated_at ? kstDate(v.generated_at) + " 실행" : "") + (v.scope ? " · " + v.scope : "");
     const BADGE = { pass: "일치", warn: "확인 필요", fail: "불일치", info: "참고" };
+    /* 항목마다 제목과 판정만 보이게 접어 두고, 누르면 설명·표·메모가 펼쳐진다 (내용은 그대로) */
     const items = (v.items || []).map((it) => {
-      const parts = [el("div", {}, [el("h3", { text: it.title }), el("span", { class: "badge " + (it.status || "info"), text: BADGE[it.status] || it.status })])];
-      if (it.text) parts.push(el("p", { text: it.text }));
+      const head = el("summary", {}, el("span", { class: "vhead" }, [
+        el("h3", { text: it.title }), el("span", { class: "badge " + (it.status || "info"), text: BADGE[it.status] || it.status })]));
+      const body = [];
+      if (it.text) body.push(el("p", { text: it.text }));
       if (it.table && it.table.rows && it.table.rows.length) {
         const t = el("table", {}, [el("thead", {}, el("tr", {}, it.table.columns.map((c, i) => el("th", { class: i === 0 ? "text" : null, text: c })))),
           el("tbody", {}, it.table.rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: i === 0 ? "text" : null, text: c === null ? "–" : String(c) })))))]);
-        parts.push(el("details", {}, [el("summary", { text: it.table.caption || "자세히" }), el("div", { class: "tablebox" }, t)]));
+        body.push(el("details", {}, [el("summary", { text: it.table.caption || "자세히" }), el("div", { class: "tablebox" }, t)]));
       }
-      for (const n of it.notes || []) parts.push(el("p", { class: "note", text: n }));
-      return el("div", { class: "vitem" }, parts);
+      for (const n of it.notes || []) body.push(el("p", { class: "note", text: n }));
+      return el("details", { class: "vitem" }, [head, el("div", { class: "vbody" }, body)]);
     });
     box.replaceChildren(...(v.intro ? [el("p", { class: "note", text: v.intro })] : []), ...items);
+    // 모두 펼치기 / 모두 접기: 하나라도 접혀 있으면 펼치고, 다 펼쳐져 있으면 접는다
+    const all = $("verifyAll");
+    const syncAll = () => { all.textContent = items.some((d) => !d.open) ? "모두 펼치기" : "모두 접기"; };
+    all.onclick = () => { const open = items.some((d) => !d.open); for (const d of items) d.open = open; syncAll(); };
+    box.addEventListener("toggle", syncAll, true);       // toggle 은 버블링되지 않아 캡처로 받는다
+    all.hidden = !items.length;
+    syncAll();
   }
 
   // ------------------------------------------------------------------ 실행 기록 (이 브라우저에만)
@@ -1487,11 +1497,19 @@
       .map((x) => ({ label: x, sec: Number(x.slice(0, 2)) * 3600 + Number(x.slice(3)) * 60 }))
       .sort((a, b) => a.sec - b.sec);
   }
-  /* 일정 문구: 하루 네 번 이상 고른 간격이면 "N시간마다", 아니면 "하루 두 번(12:40, 21:40)"처럼 횟수와 시각.
+  /* 일정 문구: 4시간봉(한국 시각 01·05·09·13·17·21시 시작)이 끝난 몇 분 뒤마다면 "4시간봉 마감 1분 뒤",
+     하루 네 번 이상 고른 간격이면 "N시간마다", 아니면 "하루 두 번(12:40, 21:40)"처럼 횟수와 시각.
      (예전 "매일 12:40·21:40"은 12시~21시 사이라는 조건처럼 읽혀 바꿨다. 정해진 시각에만 갱신한다.) */
+  const H4 = 4 * 3600;
   function planWords(plan) {
     const gaps = plan.map((p, i) => (i + 1 < plan.length ? plan[i + 1].sec : plan[0].sec + DAY) - p.sec);
-    if (plan.length >= 4 && gaps.every((g) => g === gaps[0]) && gaps[0] % 3600 === 0) {
+    const even = gaps.every((g) => g === gaps[0]);
+    const after = plan.length ? (((plan[0].sec - 3600) % H4) + H4) % H4 : 0;   // 4시간봉 경계(한국 시각 01시 기준) 뒤 몇 초
+    if (plan.length === 6 && even && gaps[0] === H4 && after > 0 && after < 3600) {
+      const list = plan.map((p) => p.label).join(", ");
+      return { short: "4시간봉 마감 " + after / 60 + "분 뒤", long: "4시간봉이 끝나는 " + after / 60 + "분 뒤(한국 시각 " + list + ")" };
+    }
+    if (plan.length >= 4 && even && gaps[0] % 3600 === 0) {
       const h = gaps[0] / 3600;
       return { short: h + "시간마다", long: "한국 시각 " + plan[0].label + "부터 " + h + "시간마다" };
     }
