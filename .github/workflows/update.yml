@@ -1,0 +1,103 @@
+# 터틀 백테스트 사이트: 시세 데이터 자동 갱신과 GitHub Pages 게시
+#
+# 정해진 시각마다 새 1분봉을 받아 사이트를 다시 게시한다. Claude 없이 GitHub 안에서만 돌고,
+# 공개 저장소라면 무료다. 처음 한 번 Settings → Pages → Source 를 "GitHub Actions" 로 바꿔 두어야 한다.
+#
+# 데이터는 게시 중인 사이트가 기준이다. 실행마다 캐시(actions/cache)로 지난 파일을 되살리고,
+# 사이트가 아직 없거나(처음) seed 브랜치에 새로 만든 데이터를 올렸으면 seed 브랜치에서 가져온다.
+# 자세한 내용은 README.md 와 scripts/pages.py 맨 위 설명.
+
+name: 데이터 갱신
+
+on:
+  schedule:
+    # UTC 기준. 3시간마다 17분 = 한국 시각 00:17, 03:17, … , 21:17
+    # (정각은 GitHub 전체에 예약 실행이 몰려 늦어지기 쉬워 피한다. 바꾸면 페이지의 일정 표시도 자동으로 따라간다)
+    - cron: "17 */3 * * *"
+  workflow_dispatch:            # Actions 탭의 "Run workflow" 로 바로 실행
+  push:                         # 페이지나 스크립트를 고치면 바로 다시 게시
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/**"
+      - "updater/**"
+      - ".github/workflows/update.yml"
+
+permissions:
+  contents: write               # seed 브랜치(데이터 사본) 올리기
+  pages: write                  # Pages 게시
+  id-token: write               # Pages 게시
+  actions: write                # 지난 캐시 지우기
+
+concurrency:                    # 한 번에 하나만 (늦게 온 실행은 앞 실행이 끝날 때까지 기다린다)
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: 지난 데이터 되살리기 (캐시)
+        uses: actions/cache/restore@v6
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+          restore-keys: store-
+
+      - name: 게시 중인 데이터에 맞추기
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >
+          python3 scripts/pages.py sync --store store
+          --live "${{ steps.pages.outputs.base_url }}/"
+          --seed-repo "${{ github.repository }}"
+
+      - name: 새 시세 받기
+        id: update
+        run: python3 scripts/pages.py update --store store
+
+      - name: 사이트 조립
+        run: >
+          python3 scripts/pages.py assemble --store store --out _site
+          --repo "${{ github.repository }}" --server "${{ github.server_url }}"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+          retention-days: 1
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: 다음 실행을 위해 저장 (캐시)
+        uses: actions/cache/save@v6
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+
+      - name: 데이터 사본 (seed 브랜치, 30일마다)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages.py seed --store store --repo "${{ github.repository }}"
+
+      - name: 지난 캐시 정리
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages.py prune-cache --repo "${{ github.repository }}"
+
+      - name: 연달아 실패하면 알림
+        if: steps.update.outputs.alert == '1'
+        run: |
+          echo "::error::같은 데이터셋이 두 번 연달아 갱신에 실패했습니다. '새 시세 받기' 단계의 기록과 실행 요약을 확인하세요."
+          exit 1

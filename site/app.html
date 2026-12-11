@@ -1,0 +1,517 @@
+<title>터틀 봇 백테스트</title>
+<meta name="claude:search" content="업비트 터틀 트레이딩 봇의 매매 규칙을 1분봉으로 다시 돌려 보는 백테스트 페이지입니다. 거래소·종목·기간과 진입·청산·유닛 설정을 바꿔 실행하면 자산 추이, 낙폭, 연도별 수익률, 거래 목록을 보여 주고 바이낸스 현물·무기한 선물과 나란히 비교합니다. 시세는 정해진 시각마다 자동으로 갱신되며, 갱신 상태와 기록, 원본 봇과의 검증 결과도 함께 봅니다. 퀀트 백테스터, 트레이딩 전략 시뮬레이터와 비슷합니다.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 레이아웃: 왼쪽 설정 레일(넓은 화면에서 고정) + 오른쪽 결과 열. 휴대폰에서는 설정이 접히고 결과가 이어진다 */
+:root {
+  --page: #f4f4f1;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #7d7b75;
+  --grid: #e3e2db;
+  --axis: #c3c2b7;
+  --line: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.04);
+  /* 계열 색 (검증된 순서: 파랑, 주황, 청록, 노랑, 자홍, 초록, 보라, 빨강) */
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --gain: #c42b2b;
+  --loss: #1f5bc4;
+  --warn: #8a5a00;
+  --ok: #1d7a3e;
+  --font-sans: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #95938c;
+    --grid: #2c2c2a; --axis: #3d3d3a; --line: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.05);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+    --gain: #f06a6a; --loss: #6ea4ff; --warn: #e0b04a; --ok: #5cc27f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #95938c;
+  --grid: #2c2c2a; --axis: #3d3d3a; --line: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.05);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+  --gain: #f06a6a; --loss: #6ea4ff; --warn: #e0b04a; --ok: #5cc27f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--page); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 48px; margin: 0;
+}
+h1, h2, h3 { margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: 22px; font-weight: 600; }
+h2 { font-size: 16px; font-weight: 600; }
+h3 { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+p { margin: 0; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.wrap { max-width: 1360px; margin: 0 auto; display: grid; gap: 16px; }
+header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 24px; }
+header.top .sub { color: var(--ink-2); font-size: 13px; max-width: 70ch; }
+.fresh { display: grid; justify-items: end; gap: 4px; font-size: 12px; color: var(--ink-2); text-align: right; }
+.fresh .row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px; }
+.layout { display: grid; grid-template-columns: 316px minmax(0, 1fr); gap: 16px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* ---- 설정 레일 */
+#settings { position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+#settings > summary { display: none; }
+.form { display: grid; gap: 14px; padding: 16px; }
+.group { display: grid; gap: 8px; }
+.group-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.group-title .aside { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.field { display: grid; gap: 3px; min-width: 0; align-content: start; }
+.field label, .field .label { font-size: 12px; color: var(--ink-2); }
+.field .hint { font-size: 11px; color: var(--muted); }
+input[type="number"], input[type="date"], select {
+  width: 100%; min-width: 0; font: inherit; font-family: var(--font-mono); font-size: 13px; color: var(--ink);
+  background: var(--page); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px;
+}
+select { font-family: var(--font-sans); }
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--s1); outline-offset: 2px;
+}
+.changed input, .changed select { border-color: var(--warn); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label { text-align: center; padding: 6px 4px; font-size: 13px; cursor: pointer; color: var(--ink-2); position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--ink); color: var(--surface); font-weight: 500; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--s1); outline-offset: -2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+.chip:hover { background: var(--wash); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.check { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; font-size: 13px; cursor: pointer; }
+.check input { margin: 3px 0 0; accent-color: var(--ink); }
+.check small { grid-column: 2; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.cmp-list { display: grid; gap: 6px; }
+.cmp-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 72px 52px 26px; gap: 6px; align-items: center; }
+.cmp-row .sw { width: 10px; height: 10px; border-radius: 50%; }
+.cmp-row input, .cmp-row select { padding: 5px 6px; font-size: 12px; }
+.cmp-row .lev[disabled] { visibility: hidden; }
+button.icon { font: inherit; font-size: 15px; line-height: 1; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line);
+  background: transparent; color: var(--ink-2); cursor: pointer; padding: 0; }
+button.icon:hover { background: var(--wash); }
+.buttons { display: grid; grid-template-columns: 1fr auto; gap: 8px; position: sticky; bottom: 0; z-index: 1;
+  background: var(--surface); margin: 0 -16px -16px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+button.primary { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 12px; cursor: pointer;
+  background: var(--ink); color: var(--surface); }
+button.primary:disabled { opacity: 0.55; cursor: progress; }
+button.ghost { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  background: transparent; color: var(--ink-2); cursor: pointer; }
+button.ghost:hover { background: var(--wash); }
+button.ghost.small, a.ghost.small { font-size: 12px; padding: 4px 10px; border-radius: 7px; }
+a.ghost { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; color: var(--ink-2); text-decoration: none; background: transparent; }
+a.ghost:hover { background: var(--wash); }
+button.ghost:disabled { opacity: 0.55; cursor: progress; }
+button.link { font: inherit; font-size: 12px; border: 0; background: none; color: var(--s1); padding: 0; cursor: pointer; text-decoration: underline; }
+.error { color: var(--gain); font-size: 12px; }
+.rule { font-size: 12px; color: var(--ink-2); background: var(--wash); border-radius: 8px; padding: 10px 12px; line-height: 1.6; }
+.rule b { color: var(--ink); font-weight: 600; }
+
+/* ---- 결과 */
+#results { display: grid; gap: 16px; min-width: 0; transition: opacity 0.15s; }
+#results.busy .dim { opacity: 0.5; }
+.status { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; border-radius: 999px; padding: 2px 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
+.pill.orig::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.pill.mod { border-color: var(--warn); color: var(--warn); }
+.progress { display: grid; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.progress .bar { height: 4px; border-radius: 2px; background: var(--wash); overflow: hidden; }
+.progress .bar i { display: block; height: 100%; width: 0; background: var(--s1); transition: width 0.2s; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.kpi { background: var(--surface); padding: 14px 16px; display: grid; gap: 2px; min-width: 0; }
+.kpi .label { font-size: 12px; color: var(--ink-2); }
+.kpi .value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .cmp { font-size: 12px; color: var(--muted); }
+.panel { padding: 16px; display: grid; gap: 10px; min-width: 0; align-content: start; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.panel-head .note, .note { font-size: 12px; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 12px; color: var(--ink-2); }
+.legend button { font: inherit; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-2); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
+.legend button:hover { background: var(--wash); }
+.legend button[aria-pressed="false"] { opacity: 0.45; }
+.legend button[aria-pressed="false"] i { background: transparent !important; outline: 1px dashed var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; }
+.legend i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+.legend b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.toggle button { font: inherit; font-size: 12px; border: 0; background: transparent; color: var(--ink-2); padding: 3px 10px; cursor: pointer; }
+.toggle button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.chart { position: relative; width: 100%; touch-action: pan-y; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); min-width: 170px; z-index: 2; }
+.tip .when { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.tip .r { display: grid; grid-template-columns: 12px auto 1fr; align-items: center; gap: 6px; }
+.tip .r i { width: 12px; height: 2px; border-radius: 1px; }
+.tip .r b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.tip .r span { color: var(--ink-2); text-align: right; }
+.two { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th { text-align: right; font-weight: 500; color: var(--muted); font-size: 11.5px; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+td.text, th.text { font-family: var(--font-sans); text-align: left; }
+td .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+tr.trade { cursor: pointer; }
+tr.trade:hover td { background: var(--wash); }
+tr.fills > td { background: var(--wash); white-space: normal; text-align: left; padding: 10px 12px; }
+.audit { display: grid; gap: 8px; font-family: var(--font-sans); font-size: 12px; color: var(--ink-2); }
+.audit table { font-size: 12px; background: var(--surface); border-radius: 6px; }
+.audit td, .audit th { padding: 4px 8px; }
+.audit .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.audit .facts b { color: var(--ink); font-weight: 500; font-family: var(--font-mono); }
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+.tag { font-family: var(--font-sans); font-size: 11px; border-radius: 4px; padding: 1px 6px; border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+.tag.warn { border-color: var(--warn); color: var(--warn); }
+.scroll { max-height: 480px; overflow: auto; }
+.scroll thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 20px; margin: 0; }
+.stats div { display: grid; gap: 1px; }
+.stats dt { font-size: 12px; color: var(--ink-2); }
+.stats dd { margin: 0; font-family: var(--font-mono); font-size: 14px; }
+.state { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 20px; margin: 0; }
+.state div { display: grid; gap: 1px; }
+.state dt { font-size: 12px; color: var(--ink-2); }
+.state dd { margin: 0; font-family: var(--font-mono); font-size: 15px; }
+#levelsBox summary { cursor: pointer; }
+#levelsBox table { margin-top: 6px; font-size: 12px; }
+.about { display: grid; gap: 10px; font-size: 13px; color: var(--ink-2); max-width: 82ch; }
+.about ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.about b { color: var(--ink); font-weight: 600; }
+.about a[href] { color: var(--s1); text-underline-offset: 2px; }
+.warnline { font-size: 12px; color: var(--warn); display: grid; gap: 2px; }
+.empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+.verify { display: grid; gap: 10px; }
+.vitem { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; }
+.vitem > div:first-child { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.vitem h3 { color: var(--ink); font-size: 14px; }
+.vitem p { font-size: 13px; color: var(--ink-2); }
+.badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid currentColor; white-space: nowrap; }
+.badge.pass { color: var(--ok); }
+.badge.warn { color: var(--warn); }
+.badge.fail { color: var(--gain); }
+.badge.info { color: var(--muted); }
+.vitem details summary { font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.vitem details .tablebox { margin-top: 6px; }
+.updmsg { font-size: 12px; color: var(--ink-2); max-width: 48ch; text-align: right; }
+.updmsg.err { color: var(--gain); }
+.autolink { font: inherit; font-size: 12px; color: var(--ink-2); background: none; border: 0; padding: 2px 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; text-align: inherit; }
+.autolink:hover #autoText { text-decoration: underline; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.ok { background: var(--ok); }
+.dot.run { background: var(--loss); }
+.dot.late { background: var(--warn); }
+.dot.stop { background: var(--gain); }
+.autolead { font-size: 13px; color: var(--ink-2); max-width: 82ch; }
+.autolead b { color: var(--ink); font-weight: 600; }
+td.ok { color: var(--ok); }
+td.bad { color: var(--gain); }
+@media (max-width: 1180px) {
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  #settings { position: static; max-height: none; }
+  #settings > summary { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 16px;
+    cursor: pointer; list-style: none; font-size: 13px; }
+  #settings > summary::-webkit-details-marker { display: none; }
+  #settings > summary .go { font-weight: 600; white-space: nowrap; }
+  #settings[open] > summary { border-bottom: 1px solid var(--line); }
+  .fresh { justify-items: start; text-align: left; }
+  .fresh .row { justify-content: flex-start; }
+  .updmsg { text-align: left; }
+}
+@media (max-width: 520px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi .value { font-size: 19px; }
+  .row3 { grid-template-columns: 1fr 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { #results, .progress .bar i { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>터틀 봇 백테스트</h1>
+      <p class="sub">운영 중인 업비트 터틀 봇의 매매 규칙을 1분봉 단위로 다시 돌려 보고, 바이낸스 현물·무기한 선물(레버리지)과 나란히 비교합니다.</p>
+    </div>
+    <div class="fresh">
+      <div class="row"><span id="dataNote">데이터 목록을 불러오는 중</span></div>
+      <div class="row"><button type="button" class="autolink" id="autoLine"><span class="dot" id="autoDot"></span><span id="autoText">자동 갱신 정보를 불러오는 중</span></button></div>
+      <p class="updmsg" id="updateMsg" role="status" hidden></p>
+    </div>
+  </header>
+
+  <div class="layout">
+    <details id="settings" class="card" open>
+      <summary><span id="summaryText">설정</span><span class="go">설정 바꾸기</span></summary>
+      <form class="form" id="form" novalidate>
+        <div class="group">
+          <div class="group-title">데이터와 기간</div>
+          <div class="field">
+            <label for="dataset">거래소 · 종목</label>
+            <select id="dataset"></select>
+            <span class="hint" id="datasetHint"></span>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="start">시작일</label><input id="start" type="date"></div>
+            <div class="field"><label for="end">종료일</label><input id="end" type="date"></div>
+          </div>
+          <div class="chips" id="presets" role="group" aria-label="기간 빠른 선택"></div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">신호봉 <span class="aside">지표를 다시 계산하는 주기</span></div>
+          <div class="seg" role="radiogroup" aria-label="신호봉">
+            <label><input type="radio" name="timeframe" value="minute60">1시간</label>
+            <label><input type="radio" name="timeframe" value="minute240">4시간</label>
+            <label><input type="radio" name="timeframe" value="day">일봉</label>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">진입·청산</div>
+          <div class="row3">
+            <div class="field"><label for="entry_period">진입 돌파</label><input id="entry_period" type="number" min="2" max="500" step="1"><span class="hint">봉 고가</span></div>
+            <div class="field"><label for="exit_period">정리</label><input id="exit_period" type="number" min="2" max="500" step="1"><span class="hint">봉 저가</span></div>
+            <div class="field"><label for="atr_period">N(ATR)</label><input id="atr_period" type="number" min="2" max="500" step="1"><span class="hint">봉</span></div>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">자금·유닛</div>
+          <div class="row2">
+            <div class="field"><label for="risk">위험 비율(%)</label><input id="risk" type="number" min="0.1" max="100" step="0.1"></div>
+            <div class="field"><label for="max_units">최대 유닛</label><input id="max_units" type="number" min="1" max="20" step="1"></div>
+            <div class="field"><label for="add_step">추가매수 간격(N)</label><input id="add_step" type="number" min="0.1" max="10" step="0.1"></div>
+            <div class="field"><label for="stop_mult">손절 거리(N)</label><input id="stop_mult" type="number" min="0.1" max="20" step="0.1"></div>
+          </div>
+        </div>
+
+        <div class="group" id="perpGroup" hidden>
+          <div class="group-title">무기한 선물 <span class="aside">교차 증거금, 롱만</span></div>
+          <div class="row2">
+            <div class="field"><label for="leverage">레버리지(배)</label><input id="leverage" type="number" min="1" max="125" step="1"><span class="hint">1유닛 주문액 × 배수</span></div>
+            <div class="field"><label for="mmr">유지증거금률(%)</label><input id="mmr" type="number" min="0" max="50" step="0.1"><span class="hint">강제청산 계산에 씀</span></div>
+          </div>
+          <label class="check"><input id="funding" type="checkbox"><span>펀딩비 반영</span>
+            <small>8시간마다 실제 펀딩비를 주고받습니다. 공개 전인 이번 달은 0.01%로 계산합니다.</small></label>
+        </div>
+
+        <div class="group">
+          <div class="group-title">자본·비용</div>
+          <div class="row2">
+            <div class="field"><label for="initial_capital" id="capitalLabel">초기 자본</label>
+              <input id="initial_capital" type="number" min="1" step="any"><span class="hint num" id="capitalHint"></span></div>
+            <div class="field"><label for="min_order" id="minOrderLabel">최소 주문</label><input id="min_order" type="number" min="0" step="any"></div>
+            <div class="field"><label for="fee">수수료(%)</label><input id="fee" type="number" min="0" max="5" step="0.01"></div>
+            <div class="field"><label for="slippage">슬리피지(%)</label><input id="slippage" type="number" min="0" max="5" step="0.01"></div>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">원본 방식 옵션</div>
+          <label class="check"><input id="include_forming_bar" type="checkbox"><span>진행 중인 봉 포함</span>
+            <small>원본처럼 돌파·정리 기준에 막 시작한 봉의 시가를 넣습니다. 끄면 완성된 봉만 봅니다.</small></label>
+          <label class="check"><input id="trail_below_max" type="checkbox"><span>최대 유닛 전에도 정리가 갱신</span>
+            <small>원본은 최대 유닛이 된 다음 봉부터 정리가를 봉마다 갱신합니다.</small></label>
+          <label class="check"><input id="use_filter" type="checkbox"><span>이익 청산 뒤 S2 사용</span>
+            <small>원본에서 꺼져 있는 필터 기능입니다.</small></label>
+          <label class="check"><input id="stale_on_empty_open" type="checkbox"><span>실제 봇의 지표 갱신 지연까지 재현</span>
+            <small>원본 봇은 신호봉 첫 1분에 체결이 없으면 새 봉이 아직 없는 데이터로 지표를 계산해, 그 봉 동안 한 봉 늦은 N·기준가를 씁니다(2018년 이후 4시간봉 경계의 약 0.4%). 기본은 코드의 의도대로 새 봉 기준입니다.</small></label>
+          <div class="row2" id="s2fields">
+            <div class="field"><label for="s2_entry_period">S2 진입 돌파</label><input id="s2_entry_period" type="number" min="2" max="500" step="1"></div>
+            <div class="field"><label for="s2_exit_period">S2 정리</label><input id="s2_exit_period" type="number" min="2" max="500" step="1"></div>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">체결 가정</div>
+          <div class="field">
+            <label for="path">1분봉 안 가격 순서</label>
+            <select id="path">
+              <option value="auto">자동: 양봉은 저가 먼저, 음봉은 고가 먼저</option>
+              <option value="low_first">항상 저가 먼저 (보수적: 손절 먼저)</option>
+              <option value="high_first">항상 고가 먼저</option>
+            </select>
+            <span class="hint">1분 안의 순서만 가정합니다. 1분 사이의 움직임은 실제 봉을 그대로 따라갑니다.</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">비교 대상 <span class="aside" id="cmpCount"></span></div>
+          <p class="note">기본 실험(파랑)과 그 단순 보유(주황)는 항상 그립니다. 비교 대상은 위 전략 설정을 그대로 쓰고, 수수료·최소 주문·초기 자본은 각 거래소 기본값을 씁니다.</p>
+          <div class="cmp-list" id="cmpList"></div>
+          <div class="chips">
+            <button type="button" class="chip" id="cmpAdd">+ 비교 추가</button>
+            <button type="button" class="chip" data-preset="venues">업비트·바이낸스 터틀</button>
+            <button type="button" class="chip" data-preset="leverage">선물 1·2·3배</button>
+            <button type="button" class="chip" data-preset="holds">거래소별 보유</button>
+            <button type="button" class="chip" data-preset="clear">비우기</button>
+          </div>
+        </div>
+
+        <p class="error" id="formError" role="alert" hidden></p>
+        <div class="buttons">
+          <button class="primary" id="runBtn" type="submit">백테스트 실행</button>
+          <button class="ghost" id="resetBtn" type="button">원본 설정</button>
+        </div>
+      </form>
+    </details>
+
+    <main id="results" aria-live="polite">
+      <div class="status" id="status"><span class="muted">계산 준비 중</span></div>
+      <div class="progress" id="progress" hidden><span id="progressText"></span><div class="bar"><i id="progressBar"></i></div></div>
+      <p class="rule dim" id="ruleText"></p>
+      <section class="kpis dim" id="kpis" aria-label="핵심 지표"></section>
+      <div class="warnline" id="warnings" hidden></div>
+
+      <section class="card panel dim">
+        <div class="panel-head">
+          <h2>자산 추이</h2>
+          <div class="controls">
+            <div class="toggle" role="group" aria-label="세로축 값">
+              <button type="button" id="unitMoney" aria-pressed="true">금액</button>
+              <button type="button" id="unitIndex" aria-pressed="false">시작 = 100</button>
+            </div>
+            <div class="toggle" role="group" aria-label="세로 눈금">
+              <button type="button" id="scaleLog" aria-pressed="true">로그</button>
+              <button type="button" id="scaleLin" aria-pressed="false">일반</button>
+            </div>
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="chart" id="equityChart"></div>
+        <h3>낙폭 (고점 대비 하락률, 1분 단위)</h3>
+        <div class="chart" id="ddChart"></div>
+      </section>
+
+      <section class="card panel dim">
+        <div class="panel-head"><h2>비교 표</h2><span class="note" id="compareNote"></span></div>
+        <div class="tablebox"><table id="compareTable"></table></div>
+      </section>
+
+      <div class="two dim">
+        <section class="card panel">
+          <div class="panel-head"><h2>연도별 수익률</h2><span class="note">한국 시각 1월 1일 기준</span></div>
+          <div class="legend"><span><i style="background: var(--s1); height: 8px"></i>기본 실험</span><span><i style="background: var(--s2); height: 8px"></i>단순 보유</span></div>
+          <div class="chart" id="yearChart"></div>
+          <div class="tablebox"><table id="yearTable"></table></div>
+        </section>
+        <section class="card panel">
+          <div class="panel-head"><h2>마지막 시점의 봇 상태</h2><span class="note" id="stateNote"></span></div>
+          <dl class="state" id="state"></dl>
+          <p class="note" id="stateFoot"></p>
+          <details id="levelsBox">
+            <summary class="note">최근 신호봉별 지표 — 봉이 바뀔 때마다 다시 계산된 값</summary>
+            <div class="tablebox"><table id="levelsTable"></table></div>
+          </details>
+        </section>
+      </div>
+
+      <section class="card panel dim">
+        <h2>거래 통계</h2>
+        <dl class="stats" id="stats"></dl>
+      </section>
+
+      <section class="card panel dim">
+        <div class="panel-head">
+          <h2>거래 내역</h2>
+          <div class="chips" id="tradeFilter" role="group" aria-label="거래 거르기">
+            <button type="button" class="chip" data-f="all" aria-pressed="true">전체</button>
+            <button type="button" class="chip" data-f="win" aria-pressed="false">이익</button>
+            <button type="button" class="chip" data-f="loss" aria-pressed="false">손실</button>
+            <button type="button" class="chip" data-f="same" aria-pressed="false">한 신호봉 안에서 진입·청산</button>
+          </div>
+        </div>
+        <p class="note">행을 누르면 판단 근거가 펼쳐집니다: 그 신호봉의 지표, 기준가, 판단가와 체결가, 그 순간의 1분봉. 시각은 한국 시각입니다.</p>
+        <div class="tablebox scroll"><table id="tradeTable"></table></div>
+      </section>
+
+      <section class="card panel" id="dataSec">
+        <div class="panel-head"><h2>데이터 갱신</h2><span class="note" id="dataSecNote"></span></div>
+        <p class="autolead" id="autoLead">갱신 정보를 불러오는 중</p>
+        <div class="tablebox"><table id="dataTable"></table></div>
+        <h3>최근 갱신 기록</h3>
+        <div class="tablebox"><table id="logTable"></table></div>
+        <div class="about">
+          <ul>
+            <li data-host="claude" hidden><b>자동 갱신</b>: 사이트 주인 계정의 예약 작업이 정해진 시각마다 새 작업 세션을 열어, 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 바뀐 파일만 이 사이트에 다시 올립니다. 보는 사람은 아무것도 누를 필요가 없습니다(무료 계정, 로그인하지 않은 방문자 포함).</li>
+            <li data-host="github" hidden><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 정해진 시각마다 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 보는 사람은 아무것도 누를 필요가 없습니다.</li>
+            <li><b>검사</b>: 시각 순서·가격 범위·바이낸스 체크섬을 확인하고, 업비트 새 구간은 공식 4시간봉과 대조합니다. 이미 있던 과거 시세는 바꾸지 않고, 한 데이터셋이 실패해도 나머지는 갱신합니다.</li>
+            <li data-host="claude" hidden><b>이 페이지가 직접 받지 않는 이유</b>: claude.ai 아티팩트 안의 페이지는 보안 정책상 거래소 서버에 접속할 수 없습니다. 그래서 시세는 위 작업이 미리 받아 올려 둔 파일을 씁니다.</li>
+            <li data-host="github" hidden><b>이 페이지가 직접 받지 않는 이유</b>: 몇 년 치 1분봉을 방문자마다 거래소에서 받으면 수천 번 요청해야 하고 거래소의 요청 한도에도 걸립니다. 그래서 위 작업이 미리 받아 검사해 둔 파일을 씁니다.</li>
+            <li><b>바이낸스가 늦는 이유</b>: 작업 서버에서는 바이낸스 실시간 API가 막혀 있어 하루 단위 공개 파일만 씁니다. 현물은 보통 다음 날 11~12시, 선물은 17~18시(한국 시각)쯤 공개되므로 바이낸스 시세는 전날이나 그 전날까지 들어 있습니다.</li>
+            <li data-host="claude" hidden><b>갱신이 멈추면</b>: 예약 작업은 유료 요금제 기능이라 사이트 주인의 구독이 끝나면 갱신도 멈춥니다. 그래도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 위 상태 줄에 멈췄다고 표시됩니다.</li>
+            <li data-host="github" hidden><b>확인과 수동 실행</b>: <a id="actionsLink" rel="noopener">GitHub Actions 실행 기록</a>에서 실행마다 받은 분봉 수와 검사 결과를 볼 수 있고, 저장소 주인은 Run workflow로 바로 한 번 더 돌릴 수 있습니다. GitHub이 붐빌 때는 예약 실행이 늦어지거나 건너뛰어지기도 하는데, 다음 실행이 빠진 구간까지 한꺼번에 받습니다.</li>
+            <li data-host="github" hidden><b>갱신이 멈추면</b>: GitHub 정책상 공개 저장소에 60일 동안 활동이 없으면 예약 실행이 꺼질 수 있습니다. 그러면 위 상태 줄에 멈췄다고 표시되고, 저장소 주인이 Actions 탭에서 이 작업을 다시 켜면(Enable workflow) 다음 실행이 빠진 기간까지 받습니다. 그동안에도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작합니다.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="card panel">
+        <div class="panel-head"><h2>검증</h2><span class="note" id="verifyNote"></span></div>
+        <div class="verify" id="verify"><p class="empty">검증 결과를 불러오는 중</p></div>
+      </section>
+
+      <section class="card panel">
+        <div class="panel-head"><h2>실행 기록</h2><span class="note">이 브라우저에만 저장됩니다</span></div>
+        <div class="tablebox"><table id="runTable"></table></div>
+      </section>
+
+      <section class="card panel">
+        <h2>계산 방법과 한계</h2>
+        <div class="about">
+          <p>원본 봇 파일(<span class="num">upbit_turtle.py</span>)의 매매 규칙을 그대로 옮긴 엔진입니다. 원본 코드를 고치지 않고 실제 1분봉 가격 흐름 위에서 돌린 주문과 이 엔진의 주문이 순서·가격·금액까지 일치하는지 대조했습니다(아래 검증).</p>
+          <ul>
+            <li><b>지표</b>: 신호봉(기본 4시간봉, 한국 시각 01·05·09·13·17·21시 시작)이 바뀔 때마다 다시 계산합니다. 돌파·정리 기준에는 원본처럼 막 시작한 봉의 시가가 들어가고, N은 완성된 봉까지의 20봉 ATR(와일더 방식)입니다.</li>
+            <li><b>판단 단위</b>: 지표는 신호봉마다 바뀌지만 진입·추가매수·손절·정리 판단은 1분봉마다 합니다. 한 신호봉 안에서 진입했다가 손절되는 경우도 그대로 잡힙니다.</li>
+            <li><b>진입</b>: 가격이 진입 기준을 넘으면 1유닛 매수. 1유닛 = 현금 × min(위험 비율 ÷ (N ÷ 가격), 1 ÷ 최대 유닛).</li>
+            <li><b>추가매수</b>: 최초 진입가에서 간격 × N씩 오를 때마다 추가하고, 손절가를 그 가격 − 손절 거리 × N으로 올립니다.</li>
+            <li><b>청산</b>: 손절가와 정리가(정리 기간 최저가) 중 높은 값 아래로 내려가면 전량 매도. 최대 유닛이 된 다음 봉부터 정리가를 봉마다 갱신합니다.</li>
+            <li><b>체결</b>: 기준가를 넘는 순간의 가격으로 판단하고 슬리피지만큼 불리하게 체결합니다. 1분봉 안에서는 양봉이면 시가→저가→고가→종가, 음봉이면 시가→고가→저가→종가 순서로 움직였다고 봅니다. 수수료는 매수·매도마다 붙습니다.</li>
+            <li><b>무기한 선물</b>: 교차 증거금 롱 포지션입니다. 1유닛 주문액(명목)은 현물 1유닛 × 레버리지이고, 수수료는 체결 명목가에 붙습니다. 펀딩비는 8시간마다 보유 수량 × 가격 × 펀딩비율만큼 주고받습니다. 강제청산은 (지갑 잔고 + 평가 손익)이 유지증거금(명목 × 유지증거금률) 아래로 내려가는 가격에서 일어나며, 이때 계정 잔고를 모두 잃고 거래를 멈춥니다. 바이낸스의 단계별 유지증거금률 대신 하나의 비율을 씁니다.</li>
+            <li><b>단순 보유</b>: 시작 시점에 초기 자본 전액을 같은 비용으로 사서 끝까지 들고 있는 경우입니다. 선물 보유는 같은 레버리지와 펀딩비·강제청산을 적용합니다. 1배 선물 보유도 오랜 기간 펀딩비가 지갑 잔고에서 빠져나가면 큰 하락 때 강제청산될 수 있습니다.</li>
+            <li><b>통화</b>: 업비트는 원화, 바이낸스는 USDT 기준입니다. 서로 다른 통화의 결과는 수익률(시작 = 100)로 비교하세요. 원화 결과에는 환율과 김치 프리미엄 변동이 함께 들어 있습니다.</li>
+            <li><b>다루지 않는 것</b>: API 장애·재시작·주문 실패 같은 운영 중 사고, 호가창 깊이에 따른 체결 지연. 원본의 5회 분할 매도는 한 번의 매도로 계산합니다(금액은 같음).</li>
+            <li><b>시세</b>: 업비트는 공개 시세 API의 1분봉(거래가 없던 분은 봉이 없음), 바이낸스는 공개 데이터 저장소(data.binance.vision)의 1분봉과 월별 펀딩비입니다. 바이낸스 실시간 API는 이 서버 위치에서 막혀 있어, 바이낸스 시세는 보통 전날(UTC)까지 있습니다.</li>
+          </ul>
+          <p>이 페이지는 과거 데이터로 규칙을 재현한 연구용 도구입니다. 과거 성과가 미래 수익을 보장하지 않으며, 투자 권유가 아닙니다.</p>
+          <p class="muted" id="sourceNote"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+/*__APP__*/
+</script>
