@@ -227,6 +227,7 @@ tr.fills > td { background: var(--wash); white-space: normal; text-align: left; 
 .dot.stop { background: var(--gain); }
 .autolead { font-size: 13px; color: var(--ink-2); max-width: 82ch; }
 .autolead b { color: var(--ink); font-weight: 600; }
+.livenote { margin-top: 6px; color: var(--ink-2); }
 td.ok { color: var(--ok); }
 td.bad { color: var(--gain); }
 @media (max-width: 1180px) {
@@ -456,6 +457,7 @@ td.bad { color: var(--gain); }
         <div class="panel-head"><h2>데이터 갱신</h2><span class="note" id="dataSecNote"></span></div>
         <p class="autolead" id="autoLead">갱신 정보를 불러오는 중</p>
         <div class="tablebox"><table id="dataTable"></table></div>
+        <p class="note livenote" id="liveNote" hidden></p>
         <h3>최근 갱신 기록</h3>
         <div class="tablebox"><table id="logTable"></table></div>
         <div class="about">
@@ -463,8 +465,8 @@ td.bad { color: var(--gain); }
             <li data-host="claude" hidden><b>자동 갱신</b>: 사이트 주인 계정의 예약 작업이 정해진 시각마다 새 작업 세션을 열어, 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 바뀐 파일만 이 사이트에 다시 올립니다. 보는 사람은 아무것도 누를 필요가 없습니다(무료 계정, 로그인하지 않은 방문자 포함).</li>
             <li data-host="github" hidden><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 정해진 시각마다 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 보는 사람은 아무것도 누를 필요가 없습니다.</li>
             <li><b>검사</b>: 시각 순서·가격 범위·바이낸스 체크섬을 확인하고, 업비트 새 구간은 공식 4시간봉과 대조합니다. 이미 있던 과거 시세는 바꾸지 않고, 한 데이터셋이 실패해도 나머지는 갱신합니다.</li>
-            <li data-host="claude" hidden><b>이 페이지가 직접 받지 않는 이유</b>: claude.ai 아티팩트 안의 페이지는 보안 정책상 거래소 서버에 접속할 수 없습니다. 그래서 시세는 위 작업이 미리 받아 올려 둔 파일을 씁니다.</li>
-            <li data-host="github" hidden><b>이 페이지가 직접 받지 않는 이유</b>: 몇 년 치 1분봉을 방문자마다 거래소에서 받으면 수천 번 요청해야 하고 거래소의 요청 한도에도 걸립니다. 그래서 위 작업이 미리 받아 검사해 둔 파일을 씁니다.</li>
+            <li data-host="claude" hidden><b>열 때 갱신하지 않는 이유</b>: claude.ai 아티팩트 안의 페이지는 보안 정책상 거래소 서버에 접속할 수 없습니다. 그래서 페이지를 열거나 백테스트를 실행할 때 새 시세를 받지 못하고, 위 작업이 정해진 시각에 받아 올려 둔 파일을 씁니다. 위에 적힌 시각은 갱신하는 두 시각이지 시간대 조건이 아닙니다.</li>
+            <li data-host="github" hidden><b>실행할 때 받는 최신 1분봉</b>: 백테스트를 실행할 때마다 이 브라우저가 업비트 공개 시세 API에서 마지막 자동 갱신 이후의 완성된 1분봉을 받아 이 페이지 안에서만 이어 붙입니다(최대 이틀 치). 자동 갱신과 같은 규칙이라 같은 봉이면 계산 결과도 같고, 공식 4시간봉 대조는 다음 자동 갱신 때 합니다. 몇 년 치 기록은 방문자마다 받으면 수천 번 요청해야 해서 위 작업이 미리 받아 검사해 둔 파일을 쓰고, 바이낸스는 아래 이유로 자동 갱신 때만 늘어납니다.</li>
             <li><b>바이낸스가 늦는 이유</b>: 작업 서버에서는 바이낸스 실시간 API가 막혀 있어 하루 단위 공개 파일만 씁니다. 현물은 보통 다음 날 11~12시, 선물은 17~18시(한국 시각)쯤 공개되므로 바이낸스 시세는 전날이나 그 전날까지 들어 있습니다.</li>
             <li data-host="claude" hidden><b>갱신이 멈추면</b>: 예약 작업은 유료 요금제 기능이라 사이트 주인의 구독이 끝나면 갱신도 멈춥니다. 그래도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 위 상태 줄에 멈췄다고 표시됩니다.</li>
             <li data-host="github" hidden><b>확인과 수동 실행</b>: <a id="actionsLink" rel="noopener">GitHub Actions 실행 기록</a>에서 실행마다 받은 분봉 수와 검사 결과를 볼 수 있고, 저장소 주인은 Run workflow로 바로 한 번 더 돌릴 수 있습니다. GitHub이 붐빌 때는 예약 실행이 늦어지거나 건너뛰어지기도 하는데, 다음 실행이 빠진 구간까지 한꺼번에 받습니다.</li>

@@ -138,7 +138,8 @@
   }
   const isPerp = (id) => DS.get(id) && DS.get(id).kind === "perp";
   const currencyOf = (id) => (DS.get(id) ? DS.get(id).currency : "KRW");
-  const dataEnd = (d) => d.last_t + 60;
+  const dataEnd = (d) => liveLast(d) + 60;             // 실행할 때 이어 받은 1분봉(GitHub 판)까지 포함한 데이터 끝
+  const storedEnd = (d) => d.last_t + 60;              // 자동 갱신으로 받아 둔 데이터의 끝
 
   // ------------------------------------------------------------------ 설정 폼
   function readNumber(key) {
@@ -409,7 +410,12 @@
     fundingCache.set(d.funding.file, body);
     return body;
   }
-  function neededChunks(d, start, end) { return d.chunks.filter((c) => c.last_t >= start && c.first_t < end); }
+  function neededChunks(d, start, end) {
+    const list = d.chunks.filter((c) => c.last_t >= start && c.first_t < end);
+    const last = d.chunks[d.chunks.length - 1];
+    if (liveRows(d, end) && last && !list.includes(last)) list.push(last);   // 이어 받은 봉을 쓸 때는 바로 앞 조각도 (앞 봉 시각을 엔진이 알도록)
+    return list;
+  }
 
   /* 여러 데이터셋의 필요한 조각을 받는다. 진행 상황은 바이트 기준. */
   async function loadAll(ids, start, end) {
@@ -440,11 +446,162 @@
     const out = new Map();
     for (const id of ids) {
       const d = DS.get(id);
-      out.set(id, { d, signal: results.get(d.signal.file), chunks: neededChunks(d, start, end).map((c) => results.get(c.file)),
-        funding: await loadFunding(d) });
+      let signal = results.get(d.signal.file), chunks = neededChunks(d, start, end).map((c) => results.get(c.file));
+      const live = liveRows(d, end);
+      if (live) { chunks = chunks.concat([liveChunk(live)]); signal = liveSignal(signal, live); }
+      out.set(id, { d, signal, chunks, funding: await loadFunding(d) });
     }
     trimStore(new Set(jobs.map((j) => j.file)));
     return out;
+  }
+
+  // ------------------------------------------------------------------ 실행할 때 업비트 최신 1분봉 이어 받기 (GitHub 판)
+  /* GitHub 판에서는 브라우저가 업비트 공개 시세 API에 바로 접속할 수 있다(업비트가 다른 사이트에서 오는 요청을 허용한다).
+     그래서 백테스트를 실행할 때마다 마지막 자동 갱신 이후의 완성된 1분봉을 받아 이 페이지의 메모리에만 이어 붙인다.
+       - 규칙은 자동 갱신(updater/update_data.py)과 같다: 완성된 봉만, 분 경계·순서·가격 검사,
+         1시간봉은 새 봉이 든 첫 시간부터 다시 묶는다. 그래서 계산 결과가 같은 봉으로 자동 갱신한 뒤의 결과와 같다.
+       - 빈 구간 없이 이어질 때만 쓴다. 자동 갱신이 멈춰 공백이 이틀을 넘으면 받지 않는다.
+       - 공식 4시간봉 대조는 하지 않는다(다음 자동 갱신이 같은 구간을 받아 대조한다).
+     claude.ai 아티팩트 판은 보안 정책상 페이지의 외부 접속이 막혀 있어 시도하지 않는다. */
+  // ---- 이어 받기 순수 함수 시작 (tests/backtest/live_runner.cjs 가 떼어 내 시험한다)
+  const UPBIT_MINUTES = "https://api.upbit.com/v1/candles/minutes/1";
+  const LIVE_MAX_MIN = 2 * 1440;                       // 이보다 긴 공백은 이어 받지 않는다
+  const upbitTo = (t) => new Date(t * 1000).toISOString().slice(0, 19) + "Z";
+  /* after(유닉스 초) 뒤의 완성된 업비트 1분봉 → { t, o, h, l, c } (배열, 시각 순).
+     가장 최근 쪽부터 200개씩 거꾸로 받는다. 완성 여부는 이 기기의 시계가 아니라 업비트가 돌려준 체결 시각으로 판단한다:
+     첫 쪽(가장 최근)의 가장 늦은 체결 시각보다 먼저 끝난 봉만 쓴다(진행 중인 봉과, 경우에 따라 막 끝난 봉 하나는 다음 실행 때 받는다). */
+  async function upbitMinutes(market, after, getJson) {
+    const rows = new Map();
+    let bound = null, cursor = null, reached = false;
+    for (let page = 0; page <= LIVE_MAX_MIN / 200 + 1 && !reached; page++) {
+      const items = await getJson(UPBIT_MINUTES + "?market=" + encodeURIComponent(market) + "&count=200" +
+        (cursor === null ? "" : "&to=" + encodeURIComponent(upbitTo(cursor))));
+      if (!Array.isArray(items)) throw new Error("응답 형식이 다릅니다");
+      if (!items.length) { reached = true; break; }
+      if (bound === null) {
+        bound = Math.max(...items.map((it) => Number(it.timestamp) / 1000));
+        if (!Number.isFinite(bound)) throw new Error("체결 시각이 없습니다");
+      }
+      let oldest = Infinity;
+      for (const it of items) {
+        const t = Date.parse(String(it.candle_date_time_utc) + "Z") / 1000;
+        if (!Number.isFinite(t)) throw new Error("봉 시각을 읽지 못했습니다");
+        oldest = Math.min(oldest, t);
+        if (t > after && t + 60 <= bound) {
+          rows.set(t, [Number(it.opening_price), Number(it.high_price), Number(it.low_price), Number(it.trade_price)]);
+        }
+      }
+      if (oldest <= after + 60) reached = true;
+      else if (cursor !== null && oldest >= cursor) break;
+      cursor = oldest;
+    }
+    if (!reached) throw new Error("마지막 자동 갱신 뒤 공백이 너무 깁니다");
+    const out = { t: [], o: [], h: [], l: [], c: [] };
+    let previous = after;
+    for (const t of [...rows.keys()].sort((a, b) => a - b)) {
+      const [o, h, l, c] = rows.get(t);
+      if (t % 60 || t <= previous) throw new Error("봉 시각이 어긋납니다");
+      if (![o, h, l, c].every((v) => Number.isFinite(v) && v > 0)) throw new Error("가격이 올바르지 않습니다");
+      if (h < Math.max(o, c) || l > Math.min(o, c)) throw new Error("고가·저가가 시가·종가를 감싸지 않습니다");
+      out.t.push(t); out.o.push(o); out.h.push(h); out.l.push(l); out.c.push(c);
+      previous = t;
+    }
+    return out;
+  }
+  /* 이어 받은 1분봉 → 엔진이 읽는 조각 (가격은 실수 그대로, unit·scale 1) */
+  function liveChunk(rows) {
+    return { t: Uint32Array.from(rows.t), o: Float64Array.from(rows.o), h: Float64Array.from(rows.h), l: Float64Array.from(rows.l),
+      c: Float64Array.from(rows.c), period: 60, unit: 1, scale: 1 };
+  }
+  /* 받아 둔 1시간봉 + 이어 받은 1분봉. 새 봉이 든 첫 시간부터 다시 묶는다(자동 갱신과 같은 방식).
+     받아 둔 마지막 시간봉은 그 시간 앞부분의 1분봉을 묶은 것이므로, 같은 시간이면 그 봉의 시가·고가·저가를 이어 쓴다. */
+  function liveSignal(signal, rows) {
+    const U = signal.unit || 1, S = signal.scale || 1;
+    const t = [], o = [], h = [], l = [], c = [];
+    const hour0 = rows.t[0] - rows.t[0] % 3600;
+    let cur = null;
+    for (let i = 0; i < signal.t.length; i++) {
+      const bar = [signal.t[i], signal.o[i] * U / S, signal.h[i] * U / S, signal.l[i] * U / S, signal.c[i] * U / S];
+      if (bar[0] < hour0) { t.push(bar[0]); o.push(bar[1]); h.push(bar[2]); l.push(bar[3]); c.push(bar[4]); }
+      else if (bar[0] === hour0) cur = bar;
+      else throw new Error("1시간봉이 1분봉보다 앞서 있습니다");
+    }
+    for (let k = 0; k < rows.t.length; k++) {
+      const b = rows.t[k] - rows.t[k] % 3600;
+      if (cur && cur[0] === b) { cur[2] = Math.max(cur[2], rows.h[k]); cur[3] = Math.min(cur[3], rows.l[k]); cur[4] = rows.c[k]; continue; }
+      if (cur) { t.push(cur[0]); o.push(cur[1]); h.push(cur[2]); l.push(cur[3]); c.push(cur[4]); }
+      cur = [b, rows.o[k], rows.h[k], rows.l[k], rows.c[k]];
+    }
+    if (cur) { t.push(cur[0]); o.push(cur[1]); h.push(cur[2]); l.push(cur[3]); c.push(cur[4]); }
+    return { t: Uint32Array.from(t), o: Float64Array.from(o), h: Float64Array.from(h), l: Float64Array.from(l), c: Float64Array.from(c),
+      period: 3600, unit: 1, scale: 1 };
+  }
+  // ---- 이어 받기 순수 함수 끝
+  const LIVE = new Map();          // 데이터셋 id → { t, o, h, l, c (배열), at: 마지막으로 확인한 때(ms), added: 그때 붙은 봉 수 }
+  const liveErr = new Map();       // 데이터셋 id → 마지막 실패 사유
+  const liveOn = (d) => !!d && host() === "github" && d.venue === "업비트" && typeof d.symbol === "string";
+  const liveLast = (d) => { const x = LIVE.get(d.id); return x && x.t.length ? x.t[x.t.length - 1] : d.last_t; };
+  /* 이번 계산(끝 end)에 쓸 이어 받은 봉. 없거나 필요 없으면 null */
+  function liveRows(d, end) { const x = LIVE.get(d.id); return x && x.t.length && x.t[0] < end ? x : null; }
+  async function getJson(url) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const response = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return await response.json();
+    } catch (e) {
+      throw new Error(e && e.name === "AbortError" ? "응답 없음" : (e && e.message) || String(e));
+    } finally { clearTimeout(timer); }
+  }
+  /* 이번 계산에 쓰는 업비트 데이터셋마다, 가진 마지막 봉 뒤의 완성된 1분봉을 받아 붙인다. 실패해도 계산은 받아 둔 데이터로 계속한다. */
+  async function topUp(ids, fetchJson = getJson, nowMs = Date.now()) {
+    for (const id of ids) {                            // 차례로 (업비트 시세 요청 한도: 초당 10회)
+      const d = DS.get(id);
+      if (!liveOn(d)) continue;
+      const have = LIVE.get(id) || { t: [], o: [], h: [], l: [], c: [], at: 0, added: 0 };
+      if (nowMs - have.at < 20000) continue;           // 방금 확인했으면 건너뜀
+      const after = liveLast(d);
+      if (nowMs / 1000 - after > LIVE_MAX_MIN * 60) { liveErr.set(id, "자동 갱신 데이터가 이틀 넘게 지나 이어 받지 않았습니다"); continue; }
+      try {
+        const rows = await upbitMinutes(d.symbol, after, fetchJson);
+        for (const k of ["t", "o", "h", "l", "c"]) for (const v of rows[k]) have[k].push(v);
+        have.at = nowMs;
+        have.added = rows.t.length;
+        LIVE.set(id, have);
+        liveErr.delete(id);
+      } catch (e) {
+        liveErr.set(id, "업비트에서 최신 1분봉을 받지 못했습니다(" + ((e && e.message) || e) + ")");
+      }
+    }
+  }
+  /* 실행 직전에 이어 받고, 데이터 끝이 날짜를 넘겼으면 기간 끝·빠른 선택·안내를 맞춘다 */
+  async function freshen(ids) {
+    const button = $("runBtn");
+    const primary = DS.get($("dataset").value);
+    const lastDay = kstDate(dataEnd(primary) - 1);
+    running = true;
+    button.disabled = true;
+    button.textContent = "최신 시세 확인 중…";
+    try { await topUp(ids); } finally { running = false; button.disabled = false; button.textContent = "백테스트 실행"; }
+    if ($("end").value === lastDay) $("end").value = kstDate(dataEnd(primary) - 1);
+    buildPresets();
+    refreshForm();
+    $("dataNote").textContent = freshnessText();
+    renderDataStatus();
+  }
+  /* 계산 결과 아래에 붙일 안내: 어느 데이터셋을 어디까지 이어 받았는지, 못 받았는지 */
+  function liveNotes(ids, end) {
+    const notes = [];
+    for (const id of ids) {
+      const d = DS.get(id);
+      if (!liveOn(d)) continue;
+      const x = liveRows(d, end);
+      if (x) notes.push(shortName(id) + ": 실행할 때 업비트에서 받은 최신 1분봉 " + x.t.length.toLocaleString("ko-KR") + "개를 이어 붙여 " +
+        kstDateTime(x.t[x.t.length - 1] + 60) + "까지 계산했습니다(자동 갱신 데이터는 " + kstDateTime(storedEnd(d)) + "까지).");
+      if (liveErr.has(id)) notes.push(shortName(id) + ": " + liveErr.get(id) + ". 자동 갱신 데이터로 계산했습니다.");
+    }
+    return notes;
   }
 
   // ------------------------------------------------------------------ 실행
@@ -481,13 +638,15 @@
     showError("");
     let base;
     try { base = readForm(); } catch (e) { showError(e.message); openSettings(); return; }
-    const primaryId = $("dataset").value, startText = $("start").value, endText = $("end").value;
+    const primaryId = $("dataset").value;
+    const ids = [primaryId].concat(compares.map((c) => c.dataset)).filter((v, i, a) => a.indexOf(v) === i);
+    if (ids.some((id) => liveOn(DS.get(id)))) await freshen(ids);      // GitHub 판: 실행할 때마다 업비트 최신 1분봉까지
+    const startText = $("start").value, endText = $("end").value;
     if (!startText || !endText) { showError("시작일과 종료일을 입력하세요"); openSettings(); return; }
     if (startText > endText) { showError("시작일이 종료일보다 늦습니다"); openSettings(); return; }
     for (const c of compares) {
       if (!(c.leverage >= 1 && c.leverage <= 125)) { showError("비교 대상의 레버리지는 1~125배여야 합니다"); openSettings(); return; }
     }
-    const ids = [primaryId].concat(compares.map((c) => c.dataset)).filter((v, i, a) => a.indexOf(v) === i);
     let start = dateToUtc(startText), end = dateToUtc(endText, true);
     let startBy = null, endBy = null;
     for (const id of ids) {
@@ -500,6 +659,7 @@
     if (endBy && endBy !== primaryId && end < dataEnd(DS.get(primaryId))) {
       notes.push("모든 계열을 같은 기간으로 비교하려고 끝을 " + kstDateTime(end) + "로 맞췄습니다 (" + shortName(endBy) + " 데이터의 끝).");
     }
+    notes.push(...liveNotes(ids, end));
     if (start >= end) { showError("고른 기간에 데이터가 없습니다. 기간을 바꿔 보세요."); openSettings(); return; }
     running = true;
     const button = $("runBtn");
@@ -1327,16 +1487,23 @@
       .map((x) => ({ label: x, sec: Number(x.slice(0, 2)) * 3600 + Number(x.slice(3)) * 60 }))
       .sort((a, b) => a.sec - b.sec);
   }
-  /* 일정 문구: 하루 네 번 이상 고른 간격이면 "N시간마다", 아니면 시각을 늘어놓는다 */
+  /* 일정 문구: 하루 네 번 이상 고른 간격이면 "N시간마다", 아니면 "하루 두 번(12:40, 21:40)"처럼 횟수와 시각.
+     (예전 "매일 12:40·21:40"은 12시~21시 사이라는 조건처럼 읽혀 바꿨다. 정해진 시각에만 갱신한다.) */
   function planWords(plan) {
     const gaps = plan.map((p, i) => (i + 1 < plan.length ? plan[i + 1].sec : plan[0].sec + DAY) - p.sec);
     if (plan.length >= 4 && gaps.every((g) => g === gaps[0]) && gaps[0] % 3600 === 0) {
       const h = gaps[0] / 3600;
       return { short: h + "시간마다", long: "한국 시각 " + plan[0].label + "부터 " + h + "시간마다" };
     }
-    const list = plan.map((p) => p.label).join("·");
-    return { short: "매일 " + list, long: "매일 " + list + "(한국 시각)" };
+    const list = plan.map((p) => p.label).join(", ");
+    const times = "하루 " + (["", "한 번", "두 번", "세 번"][plan.length] || plan.length + "번");
+    return { short: times + "(" + list + ")", long: times + "(한국 시각 " + list + ")" };
   }
+  /* 상태 설명에 덧붙이는 말: 페이지를 열거나 실행할 때 새 시세를 받는가 */
+  const ON_RUN = {
+    claude: "그 사이에는 페이지를 열거나 백테스트를 실행해도 새 시세를 받지 않습니다. ",
+    github: "업비트는 백테스트를 실행할 때마다 그 시각까지의 완성된 1분봉을 이 브라우저가 업비트에서 바로 받아 이어 붙입니다. ",
+  };
   /* now 이전의 마지막 예약 시각과 이후의 다음 예약 시각 (유닉스 초) */
   function scheduleAround(now, plan) {
     const midnight = Math.floor((now + KST) / DAY) * DAY - KST;
@@ -1374,8 +1541,8 @@
     const intro = "시세는 " + words.long + " 자동으로 갱신";
     const { prev, next } = scheduleAround(now, plan);
     if (checked >= prev - 600) {
-      return { kind: "ok", line: "자동 갱신 " + words.short + " · " + lastText,
-        lead: intro + "됩니다. " + lastText + ", 다음 갱신은 " + whenText(next, now) + "입니다." };
+      return { kind: "ok", line: "자동 갱신 " + words.short + " · " + lastText + " · 다음 " + whenText(next, now),
+        lead: intro + "됩니다. " + ON_RUN[host()] + lastText + ", 다음 갱신은 " + whenText(next, now) + "입니다." };
     }
     if (OPENED_AT < prev) {
       return { kind: "run", line: "페이지를 연 뒤 " + whenText(prev, now) + " 자동 갱신 시각이 지났습니다 · 새로 열면 반영됩니다",
@@ -1432,12 +1599,27 @@
       rows.push(el("tr", {}, [
         el("td", { class: "text" }, [shortName(d.id), fund ? " " : null, fund]),
         el("td", { text: kstDate(d.first_t) }),
-        el("td", { text: kstDateTime(dataEnd(d)) }),
+        el("td", { text: kstDateTime(storedEnd(d)) }),
         el("td", { class: r.error ? "bad" : null, text: added }),
         el("td", { class: "text" + (checkClass ? " " + checkClass : ""), text: check }),
       ]));
     }
     $("dataTable").replaceChildren(...rows);
+
+    // GitHub 판: 실행할 때 이어 받은 업비트 1분봉 (위 표는 자동 갱신으로 받아 둔 데이터)
+    const liveIds = M.datasets.filter(liveOn).map((d) => d.id);
+    const liveBox = $("liveNote");
+    liveBox.hidden = !liveIds.length;
+    if (liveIds.length) {
+      const seen = liveIds.filter((id) => LIVE.has(id)).map((id) => {
+        const x = LIVE.get(id);
+        return shortName(id) + " " + (x.t.length ? kstDateTime(x.t[x.t.length - 1] + 60) + "까지 +" + x.t.length.toLocaleString("ko-KR") + "분" : "새 봉 없음");
+      });
+      const failed = liveIds.filter((id) => liveErr.has(id)).map(shortName);
+      liveBox.textContent = !seen.length && !failed.length
+        ? "업비트 종목은 백테스트를 실행할 때 위 표의 시각 뒤 1분봉을 업비트에서 바로 이어 받습니다."
+        : "실행할 때 이어 받은 1분봉(공식 4시간봉 대조 전): " + (seen.join(" · ") || "없음") + (failed.length ? " · 받지 못함: " + failed.join(", ") : "");
+    }
 
     const groups = venueGroups();
     const log = Array.isArray(M.update_log) ? M.update_log.filter((x) => x && typeof x.at === "number").slice(-8).reverse() : [];
