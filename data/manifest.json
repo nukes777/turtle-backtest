@@ -1,0 +1,699 @@
+{
+ "version": 2,
+ "built_at": 1795420119,
+ "updated_at": 1796886017,
+ "datasets": [
+  {
+   "id": "upbit-KRW-BTC",
+   "venue": "업비트",
+   "name": "비트코인",
+   "symbol": "KRW-BTC",
+   "kind": "spot",
+   "currency": "KRW",
+   "defaults": {
+    "fee": 0.0005,
+    "min_order": 5000.0,
+    "qty_step": 1e-08,
+    "initial_capital": 10000000.0
+   },
+   "source": "업비트 공개 시세 API 1분봉 (api.upbit.com)",
+   "first_t": 1506308400,
+   "last_t": 1796885940,
+   "minutes": 4799855,
+   "chunks": [
+    {
+     "year": 2017,
+     "file": "data/upbit-KRW-BTC/m1-2017-2caa2de147.txt",
+     "first_t": 1506308400,
+     "last_t": 1514764740,
+     "rows": 127621,
+     "bytes": 376976
+    },
+    {
+     "year": 2018,
+     "file": "data/upbit-KRW-BTC/m1-2018-1fe7201431.txt",
+     "first_t": 1514764800,
+     "last_t": 1546300740,
+     "rows": 521026,
+     "bytes": 1389912
+    },
+    {
+     "year": 2019,
+     "file": "data/upbit-KRW-BTC/m1-2019-13efc2b737.txt",
+     "first_t": 1546300800,
+     "last_t": 1577836740,
+     "rows": 517110,
+     "bytes": 1205760
+    },
+    {
+     "year": 2020,
+     "file": "data/upbit-KRW-BTC/m1-2020-e39c6d0bcd.txt",
+     "first_t": 1577836800,
+     "last_t": 1609459140,
+     "rows": 520146,
+     "bytes": 1367856
+    },
+    {
+     "year": 2021,
+     "file": "data/upbit-KRW-BTC/m1-2021-15a10a319a.txt",
+     "first_t": 1609459200,
+     "last_t": 1640995140,
+     "rows": 522981,
+     "bytes": 2196844
+    },
+    {
+     "year": 2022,
+     "file": "data/upbit-KRW-BTC/m1-2022-ec37d7179b.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 524555,
+     "bytes": 1812800
+    },
+    {
+     "year": 2023,
+     "file": "data/upbit-KRW-BTC/m1-2023-16242e8975.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 523525,
+     "bytes": 1659560
+    },
+    {
+     "year": 2024,
+     "file": "data/upbit-KRW-BTC/m1-2024-b265d95d27.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 525822,
+     "bytes": 2101004
+    },
+    {
+     "year": 2025,
+     "file": "data/upbit-KRW-BTC/m1-2025-8b9d41b2aa.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 524040,
+     "bytes": 2166692
+    },
+    {
+     "year": 2026,
+     "file": "data/upbit-KRW-BTC/m1-2026-8124e4d42a.txt",
+     "first_t": 1767225600,
+     "last_t": 1796885940,
+     "rows": 493029,
+     "bytes": 1895144
+    }
+   ],
+   "signal": {
+    "file": "data/upbit-KRW-BTC/h1-b9def74617.txt",
+    "period": 3600,
+    "rows": 80575,
+    "bytes": 444240,
+    "first_t": 1506308400,
+    "last_t": 1796882400
+   }
+  },
+  {
+   "id": "upbit-KRW-ETH",
+   "venue": "업비트",
+   "name": "이더리움",
+   "symbol": "KRW-ETH",
+   "kind": "spot",
+   "currency": "KRW",
+   "defaults": {
+    "fee": 0.0005,
+    "min_order": 5000.0,
+    "qty_step": 1e-08,
+    "initial_capital": 10000000.0
+   },
+   "source": "업비트 공개 시세 API 1분봉 (api.upbit.com)",
+   "first_t": 1506308400,
+   "last_t": 1796885940,
+   "minutes": 4649049,
+   "chunks": [
+    {
+     "year": 2017,
+     "file": "data/upbit-KRW-ETH/m1-2017-0ba811d4aa.txt",
+     "first_t": 1506308400,
+     "last_t": 1514764740,
+     "rows": 90732,
+     "bytes": 229492
+    },
+    {
+     "year": 2018,
+     "file": "data/upbit-KRW-ETH/m1-2018-67b914d683.txt",
+     "first_t": 1514764800,
+     "last_t": 1546300740,
+     "rows": 494881,
+     "bytes": 1290624
+    },
+    {
+     "year": 2019,
+     "file": "data/upbit-KRW-ETH/m1-2019-abf71769c2.txt",
+     "first_t": 1546300800,
+     "last_t": 1577836740,
+     "rows": 477145,
+     "bytes": 951388
+    },
+    {
+     "year": 2020,
+     "file": "data/upbit-KRW-ETH/m1-2020-b38aa2372e.txt",
+     "first_t": 1577836800,
+     "last_t": 1609459140,
+     "rows": 491837,
+     "bytes": 1118756
+    },
+    {
+     "year": 2021,
+     "file": "data/upbit-KRW-ETH/m1-2021-6b6e18c65c.txt",
+     "first_t": 1609459200,
+     "last_t": 1640995140,
+     "rows": 522940,
+     "bytes": 1178052
+    },
+    {
+     "year": 2022,
+     "file": "data/upbit-KRW-ETH/m1-2022-e4bbc4832e.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 522192,
+     "bytes": 973340
+    },
+    {
+     "year": 2023,
+     "file": "data/upbit-KRW-ETH/m1-2023-7397bc9af6.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 508630,
+     "bytes": 741360
+    },
+    {
+     "year": 2024,
+     "file": "data/upbit-KRW-ETH/m1-2024-649c298126.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 524321,
+     "bytes": 1034116
+    },
+    {
+     "year": 2025,
+     "file": "data/upbit-KRW-ETH/m1-2025-7144f6ae06.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 523972,
+     "bytes": 1041432
+    },
+    {
+     "year": 2026,
+     "file": "data/upbit-KRW-ETH/m1-2026-ca1bf78f33.txt",
+     "first_t": 1767225600,
+     "last_t": 1796885940,
+     "rows": 492399,
+     "bytes": 798200
+    }
+   ],
+   "signal": {
+    "file": "data/upbit-KRW-ETH/h1-ee41487a7d.txt",
+    "period": 3600,
+    "rows": 80466,
+    "bytes": 374804,
+    "first_t": 1506308400,
+    "last_t": 1796882400
+   }
+  },
+  {
+   "id": "upbit-KRW-XRP",
+   "venue": "업비트",
+   "name": "엑스알피",
+   "symbol": "KRW-XRP",
+   "kind": "spot",
+   "currency": "KRW",
+   "defaults": {
+    "fee": 0.0005,
+    "min_order": 5000.0,
+    "qty_step": 1e-08,
+    "initial_capital": 10000000.0
+   },
+   "source": "업비트 공개 시세 API 1분봉 (api.upbit.com)",
+   "first_t": 1506344700,
+   "last_t": 1796885940,
+   "minutes": 4636580,
+   "chunks": [
+    {
+     "year": 2017,
+     "file": "data/upbit-KRW-XRP/m1-2017-c93f81507a.txt",
+     "first_t": 1506344700,
+     "last_t": 1514764740,
+     "rows": 83132,
+     "bytes": 100164
+    },
+    {
+     "year": 2018,
+     "file": "data/upbit-KRW-XRP/m1-2018-2dd43db3d5.txt",
+     "first_t": 1514764800,
+     "last_t": 1546300740,
+     "rows": 488473,
+     "bytes": 546708
+    },
+    {
+     "year": 2019,
+     "file": "data/upbit-KRW-XRP/m1-2019-27800f6760.txt",
+     "first_t": 1546300800,
+     "last_t": 1577836740,
+     "rows": 472045,
+     "bytes": 429452
+    },
+    {
+     "year": 2020,
+     "file": "data/upbit-KRW-XRP/m1-2020-af4bdbd58c.txt",
+     "first_t": 1577836800,
+     "last_t": 1609459140,
+     "rows": 479184,
+     "bytes": 464272
+    },
+    {
+     "year": 2021,
+     "file": "data/upbit-KRW-XRP/m1-2021-b06b2232bd.txt",
+     "first_t": 1609459200,
+     "last_t": 1640995140,
+     "rows": 522908,
+     "bytes": 610176
+    },
+    {
+     "year": 2022,
+     "file": "data/upbit-KRW-XRP/m1-2022-0231c6de48.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 524500,
+     "bytes": 567056
+    },
+    {
+     "year": 2023,
+     "file": "data/upbit-KRW-XRP/m1-2023-69f5d22590.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 523515,
+     "bytes": 538720
+    },
+    {
+     "year": 2024,
+     "file": "data/upbit-KRW-XRP/m1-2024-b512e8aedf.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 525699,
+     "bytes": 1196500
+    },
+    {
+     "year": 2025,
+     "file": "data/upbit-KRW-XRP/m1-2025-35ad875ed2.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 524048,
+     "bytes": 978040
+    },
+    {
+     "year": 2026,
+     "file": "data/upbit-KRW-XRP/m1-2026-245257c093.txt",
+     "first_t": 1767225600,
+     "last_t": 1796885940,
+     "rows": 493076,
+     "bytes": 673004
+    }
+   ],
+   "signal": {
+    "file": "data/upbit-KRW-XRP/h1-9ab8ee85bd.txt",
+    "period": 3600,
+    "rows": 80450,
+    "bytes": 226980,
+    "first_t": 1506344400,
+    "last_t": 1796882400
+   }
+  },
+  {
+   "id": "upbit-KRW-SOL",
+   "venue": "업비트",
+   "name": "솔라나",
+   "symbol": "KRW-SOL",
+   "kind": "spot",
+   "currency": "KRW",
+   "defaults": {
+    "fee": 0.0005,
+    "min_order": 5000.0,
+    "qty_step": 1e-08,
+    "initial_capital": 10000000.0
+   },
+   "source": "업비트 공개 시세 API 1분봉 (api.upbit.com)",
+   "first_t": 1634278200,
+   "last_t": 1796885940,
+   "minutes": 2660040,
+   "chunks": [
+    {
+     "year": 2021,
+     "file": "data/upbit-KRW-SOL/m1-2021-1145c501c8.txt",
+     "first_t": 1634278200,
+     "last_t": 1640995140,
+     "rows": 111438,
+     "bytes": 280936
+    },
+    {
+     "year": 2022,
+     "file": "data/upbit-KRW-SOL/m1-2022-13157539ee.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 514080,
+     "bytes": 1095144
+    },
+    {
+     "year": 2023,
+     "file": "data/upbit-KRW-SOL/m1-2023-5af7fd2d2e.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 499336,
+     "bytes": 977396
+    },
+    {
+     "year": 2024,
+     "file": "data/upbit-KRW-SOL/m1-2024-7fb04d1ee1.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 524770,
+     "bytes": 1156384
+    },
+    {
+     "year": 2025,
+     "file": "data/upbit-KRW-SOL/m1-2025-c71dc5796b.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 523715,
+     "bytes": 1051776
+    },
+    {
+     "year": 2026,
+     "file": "data/upbit-KRW-SOL/m1-2026-05e83e1aa4.txt",
+     "first_t": 1767225600,
+     "last_t": 1796885940,
+     "rows": 486701,
+     "bytes": 611236
+    }
+   ],
+   "signal": {
+    "file": "data/upbit-KRW-SOL/h1-77011f504e.txt",
+    "period": 3600,
+    "rows": 45088,
+    "bytes": 184964,
+    "first_t": 1634277600,
+    "last_t": 1796882400
+   }
+  },
+  {
+   "id": "binance-spot-BTCUSDT",
+   "venue": "바이낸스",
+   "name": "비트코인 현물",
+   "symbol": "BTCUSDT",
+   "kind": "spot",
+   "currency": "USDT",
+   "defaults": {
+    "fee": 0.001,
+    "min_order": 5.0,
+    "qty_step": 1e-05,
+    "initial_capital": 10000.0
+   },
+   "source": "바이낸스 공개 데이터 1분봉 (data.binance.vision)",
+   "first_t": 1502942400,
+   "last_t": 1796860740,
+   "minutes": 4890079,
+   "chunks": [
+    {
+     "year": 2017,
+     "file": "data/binance-spot-BTCUSDT/m1-2017-16ecc340e8.txt",
+     "first_t": 1502942400,
+     "last_t": 1514764740,
+     "rows": 196544,
+     "bytes": 936100
+    },
+    {
+     "year": 2018,
+     "file": "data/binance-spot-BTCUSDT/m1-2018-d0d796b662.txt",
+     "first_t": 1514764800,
+     "last_t": 1546300740,
+     "rows": 521624,
+     "bytes": 4229992
+    },
+    {
+     "year": 2019,
+     "file": "data/binance-spot-BTCUSDT/m1-2019-cb336642c0.txt",
+     "first_t": 1546300800,
+     "last_t": 1577836740,
+     "rows": 523836,
+     "bytes": 3623968
+    },
+    {
+     "year": 2020,
+     "file": "data/binance-spot-BTCUSDT/m1-2020-af342926a7.txt",
+     "first_t": 1577836800,
+     "last_t": 1609459140,
+     "rows": 525788,
+     "bytes": 3488348
+    },
+    {
+     "year": 2021,
+     "file": "data/binance-spot-BTCUSDT/m1-2021-e17491b7cf.txt",
+     "first_t": 1609459200,
+     "last_t": 1640995140,
+     "rows": 524607,
+     "bytes": 4118896
+    },
+    {
+     "year": 2022,
+     "file": "data/binance-spot-BTCUSDT/m1-2022-1096a0ebed.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 525600,
+     "bytes": 3718224
+    },
+    {
+     "year": 2023,
+     "file": "data/binance-spot-BTCUSDT/m1-2023-9bf479b117.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 525520,
+     "bytes": 2780624
+    },
+    {
+     "year": 2024,
+     "file": "data/binance-spot-BTCUSDT/m1-2024-02142f1525.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 527040,
+     "bytes": 3120012
+    },
+    {
+     "year": 2025,
+     "file": "data/binance-spot-BTCUSDT/m1-2025-46f2f48be7.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 525600,
+     "bytes": 3064120
+    },
+    {
+     "year": 2026,
+     "file": "data/binance-spot-BTCUSDT/m1-2026-52dc89bcd3.txt",
+     "first_t": 1767225600,
+     "last_t": 1796860740,
+     "rows": 493920,
+     "bytes": 2835940
+    }
+   ],
+   "signal": {
+    "file": "data/binance-spot-BTCUSDT/h1-9352bda6b1.txt",
+    "period": 3600,
+    "rows": 81517,
+    "bytes": 760576,
+    "first_t": 1502942400,
+    "last_t": 1796857200
+   }
+  },
+  {
+   "id": "binance-perp-BTCUSDT",
+   "venue": "바이낸스",
+   "name": "비트코인 무기한 선물",
+   "symbol": "BTCUSDT",
+   "kind": "perp",
+   "currency": "USDT",
+   "defaults": {
+    "fee": 0.0005,
+    "min_order": 100.0,
+    "qty_step": 0.001,
+    "initial_capital": 10000.0,
+    "market": "perp",
+    "leverage": 1.0,
+    "mmr": 0.005
+   },
+   "source": "바이낸스 공개 데이터 1분봉 (data.binance.vision)",
+   "first_t": 1577836800,
+   "last_t": 1796774340,
+   "minutes": 3648960,
+   "chunks": [
+    {
+     "year": 2020,
+     "file": "data/binance-perp-BTCUSDT/m1-2020-e8c10299a1.txt",
+     "first_t": 1577836800,
+     "last_t": 1609459140,
+     "rows": 527040,
+     "bytes": 3380936
+    },
+    {
+     "year": 2021,
+     "file": "data/binance-perp-BTCUSDT/m1-2021-af0b8a7f7f.txt",
+     "first_t": 1609459200,
+     "last_t": 1640995140,
+     "rows": 525600,
+     "bytes": 4202244
+    },
+    {
+     "year": 2022,
+     "file": "data/binance-perp-BTCUSDT/m1-2022-e819211b2c.txt",
+     "first_t": 1640995200,
+     "last_t": 1672531140,
+     "rows": 525600,
+     "bytes": 3062236
+    },
+    {
+     "year": 2023,
+     "file": "data/binance-perp-BTCUSDT/m1-2023-6f11b0a5e6.txt",
+     "first_t": 1672531200,
+     "last_t": 1704067140,
+     "rows": 525600,
+     "bytes": 2176236
+    },
+    {
+     "year": 2024,
+     "file": "data/binance-perp-BTCUSDT/m1-2024-e27b7abf95.txt",
+     "first_t": 1704067200,
+     "last_t": 1735689540,
+     "rows": 527040,
+     "bytes": 3235032
+    },
+    {
+     "year": 2025,
+     "file": "data/binance-perp-BTCUSDT/m1-2025-a63137b28d.txt",
+     "first_t": 1735689600,
+     "last_t": 1767225540,
+     "rows": 525600,
+     "bytes": 2692164
+    },
+    {
+     "year": 2026,
+     "file": "data/binance-perp-BTCUSDT/m1-2026-50393b0f35.txt",
+     "first_t": 1767225600,
+     "last_t": 1796774340,
+     "rows": 492480,
+     "bytes": 2435708
+    }
+   ],
+   "signal": {
+    "file": "data/binance-perp-BTCUSDT/h1-7550a2e51c.txt",
+    "period": 3600,
+    "rows": 60816,
+    "bytes": 556060,
+    "first_t": 1577836800,
+    "last_t": 1796770800
+   },
+   "funding": {
+    "file": "data/binance-perp-BTCUSDT/funding-ea900cdc8b.json",
+    "rows": 7602,
+    "estimated_from": 1796083200,
+    "first_t": 1577836800,
+    "last_t": 1796745600,
+    "bytes": 168394
+   }
+  }
+ ],
+ "checked_at": 1796886017,
+ "last_update": {
+  "at": 1796886017,
+  "datasets": {
+   "upbit-KRW-BTC": {
+    "before": 1796861400,
+    "added": 409,
+    "after": 1796885940,
+    "official_4h": {
+     "compared": 1,
+     "mismatched": 0,
+     "examples": []
+    }
+   },
+   "upbit-KRW-ETH": {
+    "before": 1796861400,
+    "added": 409,
+    "after": 1796885940,
+    "official_4h": {
+     "compared": 1,
+     "mismatched": 0,
+     "examples": []
+    }
+   },
+   "upbit-KRW-XRP": {
+    "before": 1796861400,
+    "added": 409,
+    "after": 1796885940,
+    "official_4h": {
+     "compared": 1,
+     "mismatched": 0,
+     "examples": []
+    }
+   },
+   "upbit-KRW-SOL": {
+    "before": 1796861400,
+    "added": 409,
+    "after": 1796885940,
+    "official_4h": {
+     "compared": 1,
+     "mismatched": 0,
+     "examples": []
+    }
+   },
+   "binance-spot-BTCUSDT": {
+    "before": 1796774340,
+    "binance_through": "2026-12-09",
+    "added": 1440,
+    "after": 1796860740
+   },
+   "binance-perp-BTCUSDT": {
+    "before": 1796774340,
+    "binance_through": null,
+    "added": 0,
+    "after": 1796774340,
+    "funding_months_fetched": [],
+    "funding_estimated_from": 1796083200
+   }
+  },
+  "errors": [],
+  "requests": 19
+ },
+ "verification": "data/verification.json",
+ "update_log": [
+  {
+   "at": 1796861464,
+   "added": {
+    "upbit-KRW-BTC": 595,
+    "upbit-KRW-ETH": 595,
+    "upbit-KRW-XRP": 595,
+    "upbit-KRW-SOL": 593,
+    "binance-spot-BTCUSDT": 0,
+    "binance-perp-BTCUSDT": 0
+   },
+   "errors": []
+  },
+  {
+   "at": 1796886017,
+   "added": {
+    "upbit-KRW-BTC": 409,
+    "upbit-KRW-ETH": 409,
+    "upbit-KRW-XRP": 409,
+    "upbit-KRW-SOL": 409,
+    "binance-spot-BTCUSDT": 1440,
+    "binance-perp-BTCUSDT": 0
+   },
+   "errors": []
+  }
+ ]
+}
