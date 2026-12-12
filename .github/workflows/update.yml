@@ -1,6 +1,6 @@
 # 터틀 백테스트 사이트: 시세 데이터 자동 갱신과 GitHub Pages 게시
 #
-# 정해진 시각마다 새 1분봉을 받아 사이트를 다시 게시한다. Claude 없이 GitHub 안에서만 돌고,
+# 4시간봉이 끝날 때마다 새 1분봉을 받아 사이트를 다시 게시한다. Claude 없이 GitHub 안에서만 돌고,
 # 공개 저장소라면 무료다. 처음 한 번 Settings → Pages → Source 를 "GitHub Actions" 로 바꿔 두어야 한다.
 #
 # 데이터는 게시 중인 사이트가 기준이다. 실행마다 캐시(actions/cache)로 지난 파일을 되살리고,
@@ -11,11 +11,12 @@ name: 데이터 갱신
 
 on:
   schedule:
-    # UTC 기준. 4시간마다 1분 = 한국 시각 01:01, 05:01, 09:01, 13:01, 17:01, 21:01 (4시간봉이 끝난 1분 뒤)
-    # 정각 무렵은 GitHub 전체에 예약 실행이 몰려 몇십 분 늦게 시작하기도 한다. 늦게 시작해도 그 시각까지의 완성된 봉을 받는다.
-    # 바꾸면 페이지의 일정 표시도 자동으로 따라간다.
-    - cron: "1 */4 * * *"
-  workflow_dispatch:            # Actions 탭의 "Run workflow" 로 바로 실행
+    # 10분마다 확인만 한다(매시 2·12·22·32·42·52분, 몇 초면 끝난다). 실제 갱신·게시는 4시간봉이 끝난 1분 뒤
+    # (한국 시각 01:01, 05:01, 09:01, 13:01, 17:01, 21:01)가 지난 뒤의 첫 확인에서 한 번만 한다(scripts/pages.py due).
+    # GitHub 예약 실행은 붐비면 한 시간 넘게 늦게 시작하기도 해서, 하루 여섯 번만 예약하면 그만큼 늦게 갱신된다.
+    # 자주 확인해 두면 앞서 예약된 확인이 늦게 돌더라도 마감 직후에 돌게 되어 보통 몇 분 안에 갱신된다.
+    - cron: "2-59/10 * * * *"
+  workflow_dispatch:            # Actions 탭의 "Run workflow": 차례와 상관없이 바로 갱신
   push:                         # 페이지나 스크립트를 고치면 바로 다시 게시
     branches: [main]
     paths:
@@ -35,7 +36,26 @@ concurrency:                    # 한 번에 하나만 (늦게 온 실행은 앞
   cancel-in-progress: false
 
 jobs:
+  check:                        # 갱신할 차례인가 (예약 실행일 때만 따진다. 푸시·수동 실행은 늘 갱신)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      go: ${{ steps.due.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: due
+        name: 갱신할 차례인지 확인
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages.py due --repo "${{ github.repository }}" --event "${{ github.event_name }}"
+
   update:
+    needs: check
+    if: needs.check.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -67,9 +87,7 @@ jobs:
         run: python3 scripts/pages.py update --store store
 
       - name: 사이트 조립
-        run: >
-          python3 scripts/pages.py assemble --store store --out _site
-          --repo "${{ github.repository }}" --server "${{ github.server_url }}"
+        run: python3 scripts/pages.py assemble --store store --out _site
 
       - uses: actions/upload-pages-artifact@v5
         with:

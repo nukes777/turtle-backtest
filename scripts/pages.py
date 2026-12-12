@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """GitHub Pages 판 터틀 백테스트 사이트: 자동 갱신 도구 (파이썬 표준 라이브러리만 사용).
 
-GitHub Actions 워크플로(.github/workflows/update.yml)가 정해진 시각마다 아래 순서로 부른다.
-Claude 와 상관없이 GitHub 안에서만 돈다. 공개 저장소라면 Actions 와 Pages 모두 무료다.
+GitHub Actions 워크플로(.github/workflows/update.yml)가 10분마다 due 로 갱신할 차례인지 확인하고,
+차례이면 아래 순서로 부른다. Claude 와 상관없이 GitHub 안에서만 돈다. 공개 저장소라면 Actions 와 Pages 모두 무료다.
 
+  due          갱신할 차례인가: 4시간봉이 끝나고 1분이 지났는데 게시 중인 데이터가 그 전에 확인한 것이면 차례다.
+               (GitHub 예약 실행은 붐비면 한 시간 넘게 늦기도 해서, 하루 여섯 번만 예약하지 않고 자주 확인한다.)
   sync         지금 게시 중인 사이트의 manifest 를 기준으로 store/data 를 맞춘다.
                사이트가 아직 없을 때(처음 게시)나 seed 브랜치에 새로 만든 데이터(built_at 이 더 큼)를
                올렸을 때는 seed 브랜치가 기준이다. 캐시(actions/cache)로 되살린 파일은 다시 받지 않는다.
@@ -42,7 +44,9 @@ API = "https://api.github.com"
 USER_AGENT = "turtle-backtest-pages/1.0"
 SEED_BRANCH = "seed"
 CACHE_PREFIX = "store-"
-GRACE_MIN = 120              # 예약 시각 뒤 이만큼은 '갱신 중일 수 있음'으로 보여 준다 (GitHub 예약 실행은 정각 무렵에 특히 자주 늦는다)
+H4 = 4 * 3600                # 4시간봉 (UTC 0·4·8·12·16·20시 시작 = 한국 시각 1·5·9·13·17·21시 시작)
+CLOSE_WAIT = 60              # 4시간봉이 끝나고 이만큼 지나면 갱신 차례 (막 끝난 1분봉까지 완성되도록)
+GRACE_MIN = 60               # 갱신 차례부터 이만큼은 페이지에 '갱신 중일 수 있음'으로 보여 준다
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 SAFE_PATH = re.compile(r"^data(/[A-Za-z0-9][A-Za-z0-9._-]*)+$")
 HASHED = re.compile(r"-([0-9a-f]{10})\.(?:txt|json)$")
@@ -374,30 +378,62 @@ def expand(field: str, lo: int, hi: int):
     return sorted(values)
 
 
-def cron_times(workflow_text: str) -> list:
-    """워크플로의 schedule cron(UTC) → 한국 시각 'HH:MM' 목록. 매일 같은 시각이 아니면 빈 목록(페이지는 일정을 표시하지 않는다)."""
-    times = set()
-    for expr in re.findall(r"^\s*-\s*cron:\s*['\"]?([^'\"#\n]+?)['\"]?\s*(?:#.*)?$", workflow_text, re.M):
-        fields = expr.split()
-        if len(fields) != 5 or fields[2:] != ["*", "*", "*"]:
-            return []
-        minutes, hours = expand(fields[0], 0, 59), expand(fields[1], 0, 23)
-        if minutes is None or hours is None:
-            return []
-        for h in hours:
-            for m in minutes:
-                t = (h * 60 + m + 9 * 60) % (24 * 60)
-                times.add(f"{t // 60:02d}:{t % 60:02d}")
-    return sorted(times)
+def check_every(workflow_text: str):
+    """워크플로의 schedule cron(UTC)이 하루 종일 N분마다 도는 꼴이면 N(분), 아니면 None (페이지 안내에 쓴다)."""
+    exprs = re.findall(r"^\s*-\s*cron:\s*['\"]?([^'\"#\n]+?)['\"]?\s*(?:#.*)?$", workflow_text, re.M)
+    if len(exprs) != 1:
+        return None
+    fields = exprs[0].split()
+    if len(fields) != 5 or fields[1:] != ["*", "*", "*", "*"]:
+        return None
+    minutes = expand(fields[0], 0, 59)
+    if not minutes:
+        return None
+    gaps = {b - a for a, b in zip(minutes, minutes[1:] + [minutes[0] + 60])}
+    return gaps.pop() if len(gaps) == 1 else None
 
 
-def updater_entry(repo: str, workflow: Path, server: str = "https://github.com") -> dict:
-    """manifest.updater: 페이지가 상태 줄·안내·실행 기록 링크에 쓴다."""
+def plan_times() -> list:
+    """페이지에 보일 갱신 시각(한국 시각 'HH:MM'): 4시간봉이 끝나고 CLOSE_WAIT 가 지난 때."""
+    return sorted(dt.datetime.fromtimestamp(h * 3600 + CLOSE_WAIT, KST).strftime("%H:%M") for h in range(0, 24, 4))
+
+
+def turn_before(now: float) -> int:
+    """now 이전의 마지막 갱신 차례 (유닉스 초): 4시간봉이 끝나고 CLOSE_WAIT 가 지난 때."""
+    return int(now - CLOSE_WAIT) // H4 * H4 + CLOSE_WAIT
+
+
+def due(manifest, now: float) -> tuple:
+    """게시 중인 데이터가 지난 갱신 차례보다 먼저 확인한 것이면 갱신할 차례다. (차례인가, 이유)"""
+    turn = turn_before(now)
+    if not isinstance(manifest, dict):
+        return True, "게시 중인 사이트의 데이터 목록을 읽지 못해 갱신합니다"
+    checked = manifest.get("checked_at") or manifest.get("updated_at")
+    if not isinstance(checked, (int, float)) or checked < turn:
+        last = kst(checked) if isinstance(checked, (int, float)) else "없음"
+        return True, f"{kst(turn)} KST 갱신 차례입니다 (마지막 확인 {last})"
+    return False, f"이미 {kst(checked)} KST 에 확인했습니다 · 다음 차례 {kst(turn + H4)} KST"
+
+
+def live_base(web: Web, repo: str, api: str = API) -> str:
+    """게시 중인 사이트 주소. Pages 설정을 읽지 못하면 보통의 프로젝트 사이트 주소로 짐작한다."""
+    try:
+        _, body = api_json(web, f"{api.rstrip('/')}/repos/{repo}/pages")
+        url = (body or {}).get("html_url")
+        if isinstance(url, str) and url.startswith("https://"):
+            return url
+    except Exception:                                        # 확인 단계는 실패하지 않는다 (아래 짐작으로)
+        pass
+    owner, name = repo.split("/", 1)
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def updater_entry(workflow: Path) -> dict:
+    """manifest.updater: 페이지가 상태 줄과 안내에 쓴다."""
     text = workflow.read_text(encoding="utf-8") if workflow.exists() else ""
-    base = f"{server.rstrip('/')}/{repo}"
-    return {"host": "github", "repo_url": base, "actions_url": f"{base}/actions/workflows/{workflow.name}",
-            "script": "updater/update_data.py", "schedule": {"tz": "Asia/Seoul", "times": cron_times(text)},
-            "grace_min": GRACE_MIN}
+    return {"host": "github", "script": "updater/update_data.py",
+            "schedule": {"tz": "Asia/Seoul", "times": plan_times()},
+            "check_every_min": check_every(text), "grace_min": GRACE_MIN}
 
 
 def build_page(site_src: Path, out: Path) -> list:
@@ -423,13 +459,12 @@ def build_page(site_src: Path, out: Path) -> list:
     return scripts
 
 
-def assemble(store: Path, out: Path, site_src: Path, repo: str, workflow: Path,
-             server: str = "https://github.com") -> dict:
+def assemble(store: Path, out: Path, site_src: Path, workflow: Path) -> dict:
     """게시할 폴더를 새로 만든다: 페이지 + store 의 데이터. manifest.updater 는 store 에도 같이 쓴다."""
     manifest = read_manifest(store)
     if manifest is None:
         raise SystemExit("store 에 manifest 가 없습니다 (sync 를 먼저 실행하세요)")
-    manifest["updater"] = updater_entry(repo, workflow, server)
+    manifest["updater"] = updater_entry(workflow)
     write_manifest(store, manifest)
     if out.exists():
         shutil.rmtree(out)
@@ -517,14 +552,16 @@ def main(argv=None) -> int:
     p.add_argument("--seed-repo", help="seed 브랜치를 읽을 저장소 owner/name (GitHub API)")
     p.add_argument("--seed-ref", default=SEED_BRANCH)
     p.add_argument("--seed-base", help="seed 대신 쓸 주소 (시험용: 같은 구조의 사이트)")
+    p = sub.add_parser("due", help="갱신할 차례인지 확인한다 (GITHUB_OUTPUT 에 go=1 또는 0)")
+    p.add_argument("--repo", required=True, help="owner/name")
+    p.add_argument("--event", default="schedule", help="실행을 일으킨 일 (schedule 이 아니면 늘 갱신)")
+    p.add_argument("--live", help="게시 중인 사이트 주소 (주지 않으면 Pages 설정에서 읽는다)")
     p = sub.add_parser("update", help="새 시세를 받아 store 에 반영한다")
     p.add_argument("--store", required=True)
     p.add_argument("--updater", default=str(ROOT / "updater" / "update_data.py"))
     p = sub.add_parser("assemble", help="게시할 폴더를 만든다")
     p.add_argument("--store", required=True)
     p.add_argument("--out", required=True)
-    p.add_argument("--repo", required=True, help="owner/name")
-    p.add_argument("--server", default="https://github.com")
     p.add_argument("--site-src", default=str(ROOT / "site"))
     p.add_argument("--workflow", default=str(ROOT / ".github" / "workflows" / "update.yml"))
     p = sub.add_parser("seed", help="seed 브랜치의 데이터 사본을 필요하면 새로 올린다")
@@ -547,6 +584,18 @@ def main(argv=None) -> int:
         else:
             seed_src = None
         sync(Path(args.store), live, seed_src)
+    elif args.command == "due":
+        if args.event != "schedule":
+            go, why = True, f"{args.event} 실행이라 바로 갱신합니다"
+        else:
+            try:
+                quick = Web(os.environ.get("GITHUB_TOKEN"), tries=2)
+                base = args.live or live_base(quick, args.repo)
+                go, why = due(parse_manifest(SiteSource(quick, base).get(MANIFEST, fresh=True)), time.time())
+            except Exception as error:                       # 확인이 실패하면 갱신 쪽으로 (갱신 단계가 다시 확인한다)
+                go, why = True, f"확인하지 못해 갱신합니다: {type(error).__name__}: {error}"
+        print(why)
+        github_output("go", "1" if go else "0")
     elif args.command == "update":
         store = Path(args.store)
         summary = update(store, Path(args.updater))
@@ -561,10 +610,10 @@ def main(argv=None) -> int:
             print("두 번 연달아 실패한 데이터셋: " + ", ".join(alert))
         github_output("alert", "1" if alert else "0")
     elif args.command == "assemble":
-        manifest = assemble(Path(args.store), Path(args.out), Path(args.site_src), args.repo, Path(args.workflow),
-                            args.server)
-        times = manifest["updater"]["schedule"]["times"]
-        print(f"게시 폴더를 만들었습니다: {args.out} (자동 갱신 한국 시각 {', '.join(times) or '표시 안 함'})")
+        manifest = assemble(Path(args.store), Path(args.out), Path(args.site_src), Path(args.workflow))
+        updater = manifest["updater"]
+        every = f" · {updater['check_every_min']}분마다 확인" if updater["check_every_min"] else ""
+        print(f"게시 폴더를 만들었습니다: {args.out} (갱신 차례 한국 시각 {', '.join(updater['schedule']['times'])}{every})")
     elif args.command == "seed":
         seed(Path(args.store), ROOT, web, args.repo, args.every_days, args.branch)
     elif args.command == "prune-cache":

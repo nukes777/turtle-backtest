@@ -93,6 +93,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-v
 .chip { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-2);
   border-radius: 999px; padding: 3px 10px; cursor: pointer; }
 .chip:hover { background: var(--wash); }
+.chip:disabled { opacity: 0.55; cursor: progress; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .check { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; font-size: 13px; cursor: pointer; }
 .check input { margin: 3px 0 0; accent-color: var(--ink); }
@@ -273,7 +274,8 @@ td.bad { color: var(--gain); }
     </div>
     <div class="fresh">
       <div class="row"><span id="dataNote">데이터 목록을 불러오는 중</span></div>
-      <div class="row"><button type="button" class="autolink" id="autoLine"><span class="dot" id="autoDot"></span><span id="autoText">자동 갱신 정보를 불러오는 중</span></button></div>
+      <div class="row"><button type="button" class="autolink" id="autoLine"><span class="dot" id="autoDot"></span><span id="autoText">자동 갱신 정보를 불러오는 중</span></button><button type="button" class="chip" id="refreshBtn" hidden>지금 갱신</button></div>
+      <p class="updmsg" id="refreshMsg" role="status" hidden></p>
       <p class="updmsg" id="updateMsg" role="status" hidden></p>
     </div>
   </header>
@@ -473,15 +475,11 @@ td.bad { color: var(--gain); }
         <div class="tablebox"><table id="logTable"></table></div>
         <div class="about">
           <ul>
-            <li data-host="claude" hidden><b>자동 갱신</b>: 사이트 주인 계정의 예약 작업이 정해진 시각마다 새 작업 세션을 열어, 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 바뀐 파일만 이 사이트에 다시 올립니다. 보는 사람은 아무것도 누를 필요가 없습니다(무료 계정, 로그인하지 않은 방문자 포함).</li>
-            <li data-host="github" hidden><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 정해진 시각마다 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 보는 사람은 아무것도 누를 필요가 없습니다.</li>
+            <li><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 10분마다 확인해, 4시간봉이 끝난 1분 뒤(한국 시각 01:01, 05:01, 09:01, 13:01, 17:01, 21:01)가 지나면 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. GitHub 예약 실행은 붐비면 한 시간 넘게 늦기도 해서 하루 여섯 번만 예약하지 않고 자주 확인합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 열어 둔 페이지도 갱신이 올라오면 알아서 불러옵니다.</li>
             <li><b>검사</b>: 시각 순서·가격 범위·바이낸스 체크섬을 확인하고, 업비트 새 구간은 공식 4시간봉과 대조합니다. 이미 있던 과거 시세는 바꾸지 않고, 한 데이터셋이 실패해도 나머지는 갱신합니다.</li>
-            <li data-host="claude" hidden><b>열 때 갱신하지 않는 이유</b>: claude.ai 아티팩트 안의 페이지는 보안 정책상 거래소 서버에 접속할 수 없습니다. 그래서 페이지를 열거나 백테스트를 실행할 때 새 시세를 받지 못하고, 위 작업이 정해진 시각에 받아 올려 둔 파일을 씁니다.</li>
-            <li data-host="github" hidden><b>실행할 때 받는 최신 1분봉</b>: 백테스트를 실행할 때마다 이 브라우저가 업비트 공개 시세 API에서 마지막 자동 갱신 이후의 완성된 1분봉을 받아 이 페이지 안에서만 이어 붙입니다(최대 이틀 치). 자동 갱신과 같은 규칙이라 같은 봉이면 계산 결과도 같고, 공식 4시간봉 대조는 다음 자동 갱신 때 합니다. 몇 년 치 기록은 방문자마다 받으면 수천 번 요청해야 해서 위 작업이 미리 받아 검사해 둔 파일을 쓰고, 바이낸스는 아래 이유로 자동 갱신 때만 늘어납니다.</li>
+            <li><b>지금 갱신</b>: 위쪽의 '지금 갱신'을 누르면 새로 게시된 데이터가 있으면 불러오고, 업비트 공개 시세 API에서 그 시각까지의 완성된 1분봉을 이 브라우저가 바로 받아 공식 4시간봉과 대조합니다. 백테스트를 실행할 때도 같은 일을 합니다. 받은 봉은 이 페이지 안에서만 쓰고(최대 이틀 치), 자동 갱신과 같은 규칙이라 같은 봉이면 계산 결과도 같습니다. 몇 년 치 기록은 위 작업이 미리 받아 검사해 둔 파일을 쓰고, 바이낸스는 아래 이유로 자동 갱신 때만 늘어납니다.</li>
             <li><b>바이낸스가 늦는 이유</b>: 작업 서버에서는 바이낸스 실시간 API가 막혀 있어 하루 단위 공개 파일만 씁니다. 현물은 보통 다음 날 11~12시, 선물은 17~18시(한국 시각)쯤 공개되므로 바이낸스 시세는 전날이나 그 전날까지 들어 있습니다.</li>
-            <li data-host="claude" hidden><b>갱신이 멈추면</b>: 예약 작업은 유료 요금제 기능이라 사이트 주인의 구독이 끝나면 갱신도 멈춥니다. 그래도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 위 상태 줄에 멈췄다고 표시됩니다.</li>
-            <li data-host="github" hidden><b>확인과 수동 실행</b>: <a id="actionsLink" rel="noopener">GitHub Actions 실행 기록</a>에서 실행마다 받은 분봉 수와 검사 결과를 볼 수 있고, 저장소 주인은 Run workflow로 바로 한 번 더 돌릴 수 있습니다. GitHub이 붐빌 때는 예약 실행이 늦어지거나 건너뛰어지기도 하는데, 다음 실행이 빠진 구간까지 한꺼번에 받습니다.</li>
-            <li data-host="github" hidden><b>갱신이 멈추면</b>: GitHub 정책상 공개 저장소에 60일 동안 활동이 없으면 예약 실행이 꺼질 수 있습니다. 그러면 위 상태 줄에 멈췄다고 표시되고, 저장소 주인이 Actions 탭에서 이 작업을 다시 켜면(Enable workflow) 다음 실행이 빠진 기간까지 받습니다. 그동안에도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작합니다.</li>
+            <li><b>갱신이 멈추면</b>: GitHub 정책상 공개 저장소에 60일 동안 활동이 없으면 예약 실행이 꺼질 수 있습니다. 그러면 위 상태 줄에 멈췄다고 표시되고, 저장소 주인이 Actions 탭에서 이 작업을 다시 켜면(Enable workflow) 다음 실행이 빠진 기간까지 받습니다. 그동안에도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 업비트는 '지금 갱신'으로 최근 이틀 치까지 받을 수 있습니다.</li>
           </ul>
         </div>
       </section>
@@ -489,11 +487,6 @@ td.bad { color: var(--gain); }
       <section class="card panel">
         <div class="panel-head"><h2>검증</h2><div class="vtools"><span class="note" id="verifyNote"></span><button type="button" class="chip" id="verifyAll" hidden>모두 펼치기</button></div></div>
         <div class="verify" id="verify"><p class="empty">검증 결과를 불러오는 중</p></div>
-      </section>
-
-      <section class="card panel">
-        <div class="panel-head"><h2>실행 기록</h2><span class="note">이 브라우저에만 저장됩니다</span></div>
-        <div class="tablebox"><table id="runTable"></table></div>
       </section>
 
       <section class="card panel">

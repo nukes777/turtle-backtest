@@ -31,7 +31,6 @@
   const PATH_LABEL = { auto: "자동", low_first: "저가 먼저", high_first: "고가 먼저" };
   const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)", "var(--s7)", "var(--s8)"];
   const MAX_COMPARE = 6;
-  const STORE_KEY = "turtle-bt-runs-v2";
 
   let M = null;                       // manifest
   const DS = new Map();               // 데이터셋 id → manifest 항목
@@ -455,14 +454,13 @@
     return out;
   }
 
-  // ------------------------------------------------------------------ 실행할 때 업비트 최신 1분봉 이어 받기 (GitHub 판)
-  /* GitHub 판에서는 브라우저가 업비트 공개 시세 API에 바로 접속할 수 있다(업비트가 다른 사이트에서 오는 요청을 허용한다).
-     그래서 백테스트를 실행할 때마다 마지막 자동 갱신 이후의 완성된 1분봉을 받아 이 페이지의 메모리에만 이어 붙인다.
+  // ------------------------------------------------------------------ 업비트 최신 1분봉 이어 받기 ('지금 갱신'과 백테스트 실행 때)
+  /* 브라우저가 업비트 공개 시세 API에 바로 접속할 수 있다(업비트가 다른 사이트에서 오는 요청을 허용한다).
+     그래서 '지금 갱신'을 누르거나 백테스트를 실행할 때 마지막 자동 갱신 이후의 완성된 1분봉을 받아 이 페이지의 메모리에만 이어 붙인다.
        - 규칙은 자동 갱신(updater/update_data.py)과 같다: 완성된 봉만, 분 경계·순서·가격 검사,
          1시간봉은 새 봉이 든 첫 시간부터 다시 묶는다. 그래서 계산 결과가 같은 봉으로 자동 갱신한 뒤의 결과와 같다.
        - 빈 구간 없이 이어질 때만 쓴다. 자동 갱신이 멈춰 공백이 이틀을 넘으면 받지 않는다.
-       - 공식 4시간봉 대조는 하지 않는다(다음 자동 갱신이 같은 구간을 받아 대조한다).
-     claude.ai 아티팩트 판은 보안 정책상 페이지의 외부 접속이 막혀 있어 시도하지 않는다. */
+       - 이어 받은 봉이 든 완성된 4시간봉은 자동 갱신처럼 업비트 공식 4시간봉과 대조한다. */
   // ---- 이어 받기 순수 함수 시작 (tests/backtest/live_runner.cjs 가 떼어 내 시험한다)
   const UPBIT_MINUTES = "https://api.upbit.com/v1/candles/minutes/1";
   const LIVE_MAX_MIN = 2 * 1440;                       // 이보다 긴 공백은 이어 받지 않는다
@@ -536,10 +534,44 @@
     return { t: Uint32Array.from(t), o: Float64Array.from(o), h: Float64Array.from(h), l: Float64Array.from(l), c: Float64Array.from(c),
       period: 3600, unit: 1, scale: 1 };
   }
+  const UPBIT_4H = "https://api.upbit.com/v1/candles/minutes/240";
+  const BAR4H = 4 * 3600;                              // 업비트 4시간봉: UTC 0·4·8·12·16·20시(한국 시각 9·13·17·21·1·5시) 시작
+  /* 받아 둔 1시간봉 + 이어 받은 1분봉 → 이어 받은 봉이 든 완성된 4시간봉 [{t, o, h, l, c}].
+     자동 갱신의 대조와 같은 범위: 첫 이어 받은 봉이 든 4시간봉부터 마지막으로 완성된 4시간봉까지. */
+  function liveBars4h(signal, rows) {
+    const n = rows.t.length;
+    if (!n) return [];
+    const since = rows.t[0] - rows.t[0] % BAR4H;
+    const until = rows.t[n - 1] + 60 - (rows.t[n - 1] + 60) % BAR4H;
+    const hourly = liveSignal(signal, rows);
+    const bars = [];
+    for (let i = 0; i < hourly.t.length; i++) {
+      const t = hourly.t[i];
+      if (t < since || t >= until) continue;
+      const b = t - t % BAR4H, last = bars[bars.length - 1];
+      if (last && last.t === b) { last.h = Math.max(last.h, hourly.h[i]); last.l = Math.min(last.l, hourly.l[i]); last.c = hourly.c[i]; }
+      else bars.push({ t: b, o: hourly.o[i], h: hourly.h[i], l: hourly.l[i], c: hourly.c[i] });
+    }
+    return bars;
+  }
+  /* 내가 묶은 4시간봉과 업비트 공식 4시간봉(API 응답 그대로) 대조 → { compared, mismatched } */
+  function compare4h(mine, official) {
+    const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+    const byT = new Map(mine.map((b) => [b.t, b]));
+    let compared = 0, mismatched = 0;
+    for (const it of official) {
+      const b = byT.get(Date.parse(String(it.candle_date_time_utc) + "Z") / 1000);
+      if (!b) continue;
+      compared += 1;
+      if (!(near(b.o, Number(it.opening_price)) && near(b.h, Number(it.high_price)) &&
+            near(b.l, Number(it.low_price)) && near(b.c, Number(it.trade_price)))) mismatched += 1;
+    }
+    return { compared, mismatched };
+  }
   // ---- 이어 받기 순수 함수 끝
-  const LIVE = new Map();          // 데이터셋 id → { t, o, h, l, c (배열), at: 마지막으로 확인한 때(ms), added: 그때 붙은 봉 수 }
+  const LIVE = new Map();          // 데이터셋 id → { t, o, h, l, c (배열), at: 마지막으로 확인한 때(ms), added: 그때 붙은 봉 수, official: 4시간봉 대조 }
   const liveErr = new Map();       // 데이터셋 id → 마지막 실패 사유
-  const liveOn = (d) => !!d && host() === "github" && d.venue === "업비트" && typeof d.symbol === "string";
+  const liveOn = (d) => !!d && d.venue === "업비트" && typeof d.symbol === "string";
   const liveLast = (d) => { const x = LIVE.get(d.id); return x && x.t.length ? x.t[x.t.length - 1] : d.last_t; };
   /* 이번 계산(끝 end)에 쓸 이어 받은 봉. 없거나 필요 없으면 null */
   function liveRows(d, end) { const x = LIVE.get(d.id); return x && x.t.length && x.t[0] < end ? x : null; }
@@ -554,41 +586,88 @@
       throw new Error(e && e.name === "AbortError" ? "응답 없음" : (e && e.message) || String(e));
     } finally { clearTimeout(timer); }
   }
-  /* 이번 계산에 쓰는 업비트 데이터셋마다, 가진 마지막 봉 뒤의 완성된 1분봉을 받아 붙인다. 실패해도 계산은 받아 둔 데이터로 계속한다. */
-  async function topUp(ids, fetchJson = getJson, nowMs = Date.now()) {
+  /* 업비트 데이터셋마다, 가진 마지막 봉 뒤의 완성된 1분봉을 받아 붙인다. 실패해도 계산은 받아 둔 데이터로 계속한다.
+     '지금 갱신'과 백테스트 실행이 겹쳐도 같은 봉을 두 번 붙이지 않도록 하나씩 차례로 처리한다.
+     돌려주는 값: 데이터셋 id → 이번에 붙인 봉 수 (받지 않았거나 실패했으면 0) */
+  let topUpQueue = Promise.resolve();
+  function topUp(ids, fetchJson = getJson, nowMs = Date.now(), force = false) {
+    const job = topUpQueue.then(() => topUpNow(ids, fetchJson, nowMs, force));
+    topUpQueue = job.catch(() => {});
+    return job;
+  }
+  async function topUpNow(ids, fetchJson, nowMs, force) {
+    const added = {};
     for (const id of ids) {                            // 차례로 (업비트 시세 요청 한도: 초당 10회)
       const d = DS.get(id);
       if (!liveOn(d)) continue;
-      const have = LIVE.get(id) || { t: [], o: [], h: [], l: [], c: [], at: 0, added: 0 };
-      if (nowMs - have.at < 20000) continue;           // 방금 확인했으면 건너뜀
+      added[id] = 0;
+      const have = LIVE.get(id) || { t: [], o: [], h: [], l: [], c: [], at: 0, added: 0, official: null };
+      if (!force && nowMs - have.at < 20000) continue; // 방금 확인했으면 건너뜀
       const after = liveLast(d);
       if (nowMs / 1000 - after > LIVE_MAX_MIN * 60) { liveErr.set(id, "자동 갱신 데이터가 이틀 넘게 지나 이어 받지 않았습니다"); continue; }
       try {
         const rows = await upbitMinutes(d.symbol, after, fetchJson);
         for (const k of ["t", "o", "h", "l", "c"]) for (const v of rows[k]) have[k].push(v);
         have.at = nowMs;
-        have.added = rows.t.length;
+        have.added = added[id] = rows.t.length;
         LIVE.set(id, have);
         liveErr.delete(id);
       } catch (e) {
         liveErr.set(id, "업비트에서 최신 1분봉을 받지 못했습니다(" + ((e && e.message) || e) + ")");
       }
     }
+    return added;
   }
-  /* 실행 직전에 이어 받고, 데이터 끝이 날짜를 넘겼으면 기간 끝·빠른 선택·안내를 맞춘다 */
-  async function freshen(ids) {
-    const button = $("runBtn");
+  /* 이어 받은 1분봉이 든 완성된 4시간봉을 업비트 공식 4시간봉과 대조한다(자동 갱신과 같은 검사). 이미 대조한 범위면 건너뛴다. */
+  async function verifyLive(ids, fetchJson = getJson) {
+    for (const id of ids) {
+      const d = DS.get(id), x = LIVE.get(id);
+      if (!liveOn(d) || !x || !x.t.length) continue;
+      const upTo = x.t[x.t.length - 1];
+      if (x.official && x.official.upTo === upTo && !x.official.error) continue;
+      try {
+        const mine = liveBars4h(await loadChunk(d.signal.file, () => {}), x);
+        let result = { compared: 0, mismatched: 0 };
+        if (mine.length) {
+          const to = upbitTo(mine[mine.length - 1].t + BAR4H);
+          const official = await fetchJson(UPBIT_4H + "?market=" + encodeURIComponent(d.symbol) + "&count=" + Math.min(200, mine.length) +
+            "&to=" + encodeURIComponent(to));
+          if (!Array.isArray(official)) throw new Error("응답 형식이 다릅니다");
+          result = compare4h(mine, official);
+          if (result.compared < mine.length) throw new Error("공식 4시간봉 " + (mine.length - result.compared) + "개를 받지 못했습니다");
+        }
+        x.official = Object.assign(result, { upTo });
+      } catch (e) {
+        x.official = { error: (e && e.message) || String(e), upTo };
+      }
+    }
+  }
+  /* 4시간봉 대조 결과 한 줄: (공식 4시간봉 1개 일치) 처럼. 아직 완성된 4시간봉이 없으면 빈 문자열 */
+  function officialText(o) {
+    if (!o) return "";
+    if (o.error) return " (공식 4시간봉 대조 못 함)";
+    if (!o.compared) return "";
+    return o.mismatched ? " (공식 4시간봉 " + o.compared + "개 중 " + o.mismatched + "개 다름)" : " (공식 4시간봉 " + o.compared + "개 일치)";
+  }
+  /* 데이터 끝이 바뀌었을 때: 기간 끝이 마지막 날이었으면 따라가고, 빠른 선택·안내·상태를 다시 그린다 */
+  function afterDataChange(lastDay) {
     const primary = DS.get($("dataset").value);
-    const lastDay = kstDate(dataEnd(primary) - 1);
-    running = true;
-    button.disabled = true;
-    button.textContent = "최신 시세 확인 중…";
-    try { await topUp(ids); } finally { running = false; button.disabled = false; button.textContent = "백테스트 실행"; }
-    if ($("end").value === lastDay) $("end").value = kstDate(dataEnd(primary) - 1);
+    if (primary && $("end").value === lastDay) $("end").value = kstDate(dataEnd(primary) - 1);
     buildPresets();
     refreshForm();
     $("dataNote").textContent = freshnessText();
     renderDataStatus();
+  }
+  const lastDayOf = () => { const d = DS.get($("dataset").value); return d ? kstDate(dataEnd(d) - 1) : null; };
+  /* 실행 직전에 이어 받고 대조한 뒤, 데이터 끝이 날짜를 넘겼으면 기간 끝·빠른 선택·안내를 맞춘다 */
+  async function freshen(ids) {
+    const button = $("runBtn");
+    const lastDay = lastDayOf();
+    running = true;
+    button.disabled = true;
+    button.textContent = "최신 시세 확인 중…";
+    try { await topUp(ids); await verifyLive(ids); } finally { running = false; button.disabled = false; button.textContent = "백테스트 실행"; }
+    afterDataChange(lastDay);
   }
   /* 계산 결과 아래에 붙일 안내: 어느 데이터셋을 어디까지 이어 받았는지, 못 받았는지 */
   function liveNotes(ids, end) {
@@ -597,8 +676,9 @@
       const d = DS.get(id);
       if (!liveOn(d)) continue;
       const x = liveRows(d, end);
-      if (x) notes.push(shortName(id) + ": 실행할 때 업비트에서 받은 최신 1분봉 " + x.t.length.toLocaleString("ko-KR") + "개를 이어 붙여 " +
-        kstDateTime(x.t[x.t.length - 1] + 60) + "까지 계산했습니다(자동 갱신 데이터는 " + kstDateTime(storedEnd(d)) + "까지).");
+      if (x) notes.push(shortName(id) + ": 업비트에서 바로 받은 최신 1분봉 " + x.t.length.toLocaleString("ko-KR") + "개를 이어 붙여 " +
+        kstDateTime(x.t[x.t.length - 1] + 60) + "까지 계산했습니다(자동 갱신 데이터는 " + kstDateTime(storedEnd(d)) + "까지)" +
+        officialText(x.official).replace(/^ \((.*)\)$/, ", $1") + ".");
       if (liveErr.has(id)) notes.push(shortName(id) + ": " + liveErr.get(id) + ". 자동 갱신 데이터로 계산했습니다.");
     }
     return notes;
@@ -692,7 +772,6 @@
       hidden.clear();
       if (!sameBase(series)) unit = "index";
       render();
-      remember(current);
       if (window.matchMedia("(max-width: 900px)").matches) $("settings").open = false;
     } catch (e) {
       console.error(e);
@@ -1407,56 +1486,6 @@
     syncAll();
   }
 
-  // ------------------------------------------------------------------ 실행 기록 (이 브라우저에만)
-  function loadRuns() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch (e) { return []; } }
-  function saveRuns(runs) { try { localStorage.setItem(STORE_KEY, JSON.stringify(runs)); } catch (e) { /* 저장 불가: 무시 */ } }
-  let memoryRuns = loadRuns();
-  function remember(run) {
-    const s = run.series[0].run.summary;
-    memoryRuns.unshift({ at: Date.now(), dataset: run.primaryId, start: run.startText, end: run.endText, params: run.series[0].run.params,
-      compares: run.compares, summary: { total_return: s.total_return, cagr: s.cagr, mdd: s.mdd, sharpe: s.sharpe, trades: s.trades } });
-    memoryRuns = memoryRuns.slice(0, 15);
-    saveRuns(memoryRuns);
-    renderRuns();
-  }
-  function renderRuns() {
-    const head = el("tr", {}, ["실행", "데이터 · 기간", "원본과 다른 설정", "비교", "총 수익률", "연 복리", "최대 낙폭", "샤프", "거래", ""].map((t) => el("th", { text: t })));
-    const rows = memoryRuns.filter((r) => DS.has(r.dataset)).map((r, i) => {
-      const changed = changedKeys(r.params, r.dataset).map((k) => LABELS[k] + " " + paramText(k, r.params[k], r.dataset));
-      const load = el("button", { type: "button", class: "chip", text: "불러오기" });
-      load.addEventListener("click", () => {
-        $("dataset").value = r.dataset; buildPresets();
-        $("start").value = r.start; $("end").value = r.end;
-        writeForm(r.params);
-        compares = (r.compares || []).filter((c) => DS.has(c.dataset));
-        renderCompares();
-        runAll();
-      });
-      return el("tr", {}, [
-        el("td", { text: new Date(r.at).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) + (i === 0 ? " (최근)" : "") }),
-        el("td", { class: "text", text: shortName(r.dataset) + " · " + r.start + "~" + r.end + (r.params.market === "perp" ? " · " + r.params.leverage + "배" : "") }),
-        el("td", { class: "text", text: changed.length ? changed.join(", ") : "원본 설정" }),
-        el("td", { text: (r.compares || []).length + "개" }),
-        el("td", { class: sign(r.summary.total_return), text: pct(r.summary.total_return) }),
-        el("td", { class: sign(r.summary.cagr), text: pct(r.summary.cagr) }),
-        el("td", { text: pct(r.summary.mdd) }),
-        el("td", { text: fixed(r.summary.sharpe) }),
-        el("td", { text: r.summary.trades + "회" }),
-        el("td", {}, load),
-      ]);
-    });
-    const body = rows.length ? rows : [el("tr", {}, el("td", { class: "text", colspan: "10", text: "아직 실행 기록이 없습니다" }))];
-    $("runTable").replaceChildren(el("thead", {}, head), el("tbody", {}, body));
-  }
-  function paramText(key, value, id) {
-    if (key === "timeframe") return TF_LABEL[value];
-    if (key === "path") return PATH_LABEL[value] || value;
-    if (typeof value === "boolean") return value ? "켬" : "끔";
-    if (NUMBER_FIELDS[key] === "pct") return roundTo(value * 100, 4) + "%";
-    if (key === "initial_capital" || key === "min_order") return money(value, currencyOf(id));
-    return String(value);
-  }
-
   function sourceText() {
     const ids = [...new Set(current.series.map((s) => s.id))];
     return "데이터: " + ids.map((id) => { const d = DS.get(id); return shortName(id) + " 1분봉 " + kstDate(d.first_t) + " ~ " + kstDateTime(dataEnd(d)); }).join(" · ") +
@@ -1464,23 +1493,11 @@
   }
 
   // ------------------------------------------------------------------ 데이터 갱신 상태
-  /* 시세는 정해진 시각마다 자동으로 받아 올린다. 같은 페이지가 두 곳에서 돈다(manifest.updater.host):
-       claude: claude.ai 아티팩트. 사이트 주인 계정의 예약 작업이 받아 올린다(updater/update_data.txt).
-       github: GitHub Pages. 저장소의 GitHub Actions 작업이 받아 다시 게시한다(scripts/pages.py).
-     이 페이지는 거래소에 직접 접속하지 않고 그 결과인 manifest 만 읽어 보여 준다.
-     커넥터 같은 런타임 기능을 쓰지 않으므로 공개 링크·무료 계정·로그인하지 않은 방문자에게도 똑같이 동작한다. */
-  const host = () => (M.updater && M.updater.host === "github" ? "github" : "claude");
-  const STOP_CAUSE = {
-    claude: "사이트 주인 계정의 예약 작업이 꺼졌거나 실행되지 못한 것으로 보입니다.",
-    github: "GitHub Actions 예약 실행이 꺼졌거나 계속 실패하는 것으로 보입니다.",
-  };
-  /* 호스트에 맞는 안내만 보이고, GitHub 판이면 실행 기록 링크를 단다 */
-  function renderHost() {
-    const h = host();
-    for (const node of document.querySelectorAll("[data-host]")) node.hidden = node.dataset.host !== h;
-    const url = M.updater && M.updater.actions_url;
-    if (typeof url === "string" && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions(\/|$)/.test(url)) $("actionsLink").href = url;
-  }
+  /* 시세는 이 사이트가 든 GitHub 저장소의 Actions 작업이 4시간봉이 끝날 때마다 받아 다시 게시한다(scripts/pages.py).
+     페이지는 그 결과인 manifest 를 읽어 상태를 보여 주고, 갱신 차례가 지났는데 아직 반영 전이면 새 게시본을 찾아 불러온다.
+     업비트 최신 1분봉은 '지금 갱신'이나 백테스트 실행 때 이 브라우저가 업비트에서 바로 받는다(위 '이어 받기'). */
+  const STOP_CAUSE = "GitHub Actions 예약 실행이 꺼졌거나 계속 실패하는 것으로 보입니다.";
+  const NOW_HINT = "'지금 갱신'을 누르면 기다리지 않고 업비트 최신 1분봉을 이 브라우저에서 바로 받습니다.";
   function freshnessText() {
     const parts = [];
     const venues = new Map();
@@ -1517,11 +1534,12 @@
     const times = "하루 " + (["", "한 번", "두 번", "세 번"][plan.length] || plan.length + "번");
     return { short: times + "(" + list + ")", long: times + "(한국 시각 " + list + ")" };
   }
-  /* 상태 설명에 덧붙이는 말: 페이지를 열거나 실행할 때 새 시세를 받는가 */
-  const ON_RUN = {
-    claude: "그 사이에는 페이지를 열거나 백테스트를 실행해도 새 시세를 받지 않습니다. ",
-    github: "업비트는 백테스트를 실행할 때마다 그 시각까지의 완성된 1분봉을 이 브라우저가 업비트에서 바로 받아 이어 붙입니다. ",
-  };
+  /* 상태 설명에 덧붙이는 말: 실제로 반영되는 때와, 이 브라우저가 바로 받는 업비트 1분봉 */
+  function howText() {
+    const every = Number(M.updater && M.updater.check_every_min);
+    return (every > 0 ? "GitHub이 " + every + "분마다 확인하므로 보통 그 시각 뒤 몇 분 안에 반영됩니다. " : "") +
+      "업비트는 '지금 갱신'을 누르거나 백테스트를 실행하면 그 시각까지의 완성된 1분봉을 이 브라우저가 업비트에서 바로 받습니다. ";
+  }
   /* now 이전의 마지막 예약 시각과 이후의 다음 예약 시각 (유닉스 초) */
   function scheduleAround(now, plan) {
     const midnight = Math.floor((now + KST) / DAY) * DAY - KST;
@@ -1542,36 +1560,36 @@
     if (d === kstDate(now - DAY)) return "어제 " + hhmm(t);
     return kstDateTime(t);
   }
-  const OPENED_AT = Math.floor(Date.now() / 1000);     // 이 페이지를 연 시각: 열어 둔 사이에 올라온 갱신은 새로 열어야 보인다
-  /* ok: 예정대로 · run: 지금 갱신 중이거나, 페이지를 연 뒤 예정 시각이 지남 · late: 지난 예정 갱신이 반영되지 않음 · stop: 이틀 넘게 갱신 없음 */
+  let FETCHED_AT = Math.floor(Date.now() / 1000);     // manifest 를 마지막으로 받은 때: 그 뒤에 올라온 갱신은 다시 받아야 보인다
+  /* ok: 지난 갱신 차례가 반영됨 · run: 갱신 중이거나 확인 중 · late: 지난 차례가 반영되지 않음 · stop: 이틀 넘게 갱신 없음 */
   function autoStatus(now) {
     const checked = M.checked_at || M.updated_at || 0;
     const plan = schedule();
     const lastText = checked ? "마지막 갱신 " + whenText(checked, now) : "갱신 기록 없음";
-    // 예약 시각 뒤 이만큼은 '진행 중일 수 있음'으로 본다 (GitHub 예약 실행은 수십 분씩 늦기도 한다)
+    // 갱신 차례 뒤 이만큼은 '진행 중일 수 있음'으로 본다 (GitHub 예약 실행은 붐비면 늦기도 한다)
     const grace = Math.max(10, Number(M.updater && M.updater.grace_min) || 60) * 60;
-    if (checked && OPENED_AT - checked > 2 * DAY) {     // 연 시각 기준: 오래 열어 둔 페이지를 '멈춤'으로 오해하지 않게
+    if (checked && FETCHED_AT - checked > 2 * DAY) {    // 받은 시각 기준: 오래 열어 둔 페이지를 '멈춤'으로 오해하지 않게
       return { kind: "stop", line: "자동 갱신이 멈춘 것 같습니다 · " + lastText,
-        lead: "자동 갱신이 이틀 넘게 없었습니다(" + lastText + "). " + STOP_CAUSE[host()] + " 아래 표의 날짜까지의 데이터로는 그대로 쓸 수 있습니다." };
+        lead: "자동 갱신이 이틀 넘게 없었습니다(" + lastText + "). " + STOP_CAUSE + " 아래 표의 날짜까지의 데이터로는 그대로 쓸 수 있습니다. " + NOW_HINT };
     }
     if (!plan.length) return { kind: checked ? "ok" : "", line: lastText, lead: lastText + "." };
     const words = planWords(plan);
     const intro = "시세는 " + words.long + " 자동으로 갱신";
     const { prev, next } = scheduleAround(now, plan);
-    if (checked >= prev - 600) {
+    if (checked >= prev) {
       return { kind: "ok", line: "자동 갱신 " + words.short + " · " + lastText + " · 다음 " + whenText(next, now),
-        lead: intro + "됩니다. " + ON_RUN[host()] + lastText + ", 다음 갱신은 " + whenText(next, now) + "입니다." };
+        lead: intro + "됩니다. " + howText() + lastText + ", 다음 갱신은 " + whenText(next, now) + "입니다." };
     }
-    if (OPENED_AT < prev) {
-      return { kind: "run", line: "페이지를 연 뒤 " + whenText(prev, now) + " 자동 갱신 시각이 지났습니다 · 새로 열면 반영됩니다",
-        lead: intro + "됩니다. 이 페이지를 연 뒤 " + whenText(prev, now) + " 갱신 시각이 지났으니, 페이지를 새로 열면 그때 올라온 데이터가 보입니다." };
+    if (FETCHED_AT < prev) {
+      return { kind: "run", line: whenText(prev, now) + " 자동 갱신을 확인하는 중입니다",
+        lead: intro + "됩니다. " + whenText(prev, now) + " 갱신이 올라왔는지 확인하는 중입니다. " + NOW_HINT };
     }
     if (now - prev < grace) {
       return { kind: "run", line: whenText(prev, now) + " 자동 갱신이 진행 중일 수 있습니다",
-        lead: intro + "됩니다. " + whenText(prev, now) + " 갱신이 아직 반영되지 않았습니다. 보통 몇 분 안에 끝나며, 끝난 뒤 페이지를 새로 열면 새 데이터가 보입니다." };
+        lead: intro + "됩니다. " + whenText(prev, now) + " 갱신이 아직 반영되지 않았습니다. 보통 몇 분 안에 끝나고, 올라오면 이 페이지가 알아서 불러옵니다. " + NOW_HINT };
     }
     return { kind: "late", line: whenText(prev, now) + " 자동 갱신이 반영되지 않았습니다 · " + lastText,
-      lead: intro + "되는데, " + whenText(prev, now) + " 갱신이 반영되지 않았습니다(" + lastText + "). 다음 예정은 " + whenText(next, now) + "입니다." };
+      lead: intro + "되는데, " + whenText(prev, now) + " 갱신이 반영되지 않았습니다(" + lastText + "). GitHub이 붐비면 늦어지기도 하며, 늦어도 다음 실행이 빠진 구간까지 받습니다. " + NOW_HINT };
   }
   function venueGroups() {
     const groups = [];
@@ -1624,19 +1642,20 @@
     }
     $("dataTable").replaceChildren(...rows);
 
-    // GitHub 판: 실행할 때 이어 받은 업비트 1분봉 (위 표는 자동 갱신으로 받아 둔 데이터)
+    // 이 브라우저에서 이어 받은 업비트 1분봉 (위 표는 자동 갱신으로 받아 둔 데이터)
     const liveIds = M.datasets.filter(liveOn).map((d) => d.id);
     const liveBox = $("liveNote");
     liveBox.hidden = !liveIds.length;
     if (liveIds.length) {
       const seen = liveIds.filter((id) => LIVE.has(id)).map((id) => {
         const x = LIVE.get(id);
-        return shortName(id) + " " + (x.t.length ? kstDateTime(x.t[x.t.length - 1] + 60) + "까지 +" + x.t.length.toLocaleString("ko-KR") + "분" : "새 봉 없음");
+        return shortName(id) + " " + (x.t.length ? kstDateTime(x.t[x.t.length - 1] + 60) + "까지 +" + x.t.length.toLocaleString("ko-KR") + "분" +
+          officialText(x.official) : "새 봉 없음");
       });
       const failed = liveIds.filter((id) => liveErr.has(id)).map(shortName);
       liveBox.textContent = !seen.length && !failed.length
-        ? "업비트 종목은 백테스트를 실행할 때 위 표의 시각 뒤 1분봉을 업비트에서 바로 이어 받습니다."
-        : "실행할 때 이어 받은 1분봉(공식 4시간봉 대조 전): " + (seen.join(" · ") || "없음") + (failed.length ? " · 받지 못함: " + failed.join(", ") : "");
+        ? "업비트 종목은 '지금 갱신'을 누르거나 백테스트를 실행하면 위 표의 시각 뒤 1분봉을 업비트에서 바로 이어 받습니다."
+        : "이 브라우저에서 이어 받은 1분봉: " + (seen.join(" · ") || "없음") + (failed.length ? " · 받지 못함: " + failed.join(", ") : "");
     }
 
     const groups = venueGroups();
@@ -1661,13 +1680,99 @@
     $("logTable").replaceChildren(head, ...body);
   }
 
+  // ------------------------------------------------------------------ 새 게시본 불러오기와 '지금 갱신'
+  /* 게시 중인 manifest. 주소에 시각을 붙여 브라우저와 Pages 앞단의 캐시(최대 10분)를 건너뛴다. */
+  async function fetchManifest() {
+    const response = await fetch("data/manifest.json?v=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const next = await response.json();
+    if (!next || !Array.isArray(next.datasets) || !next.datasets.length) throw new Error("데이터 목록 형식이 다릅니다");
+    FETCHED_AT = Math.floor(Date.now() / 1000);
+    return next;
+  }
+  /* 더 새로 게시된 manifest 면 바꿔 끼운다(바꿨으면 true). 받아 둔 시세 조각은 이름(내용 해시)이 같으면 그대로 쓰고,
+     이어 받은 1분봉은 새 데이터 뒤의 것만 남긴다. 계산 중에는 바꾸지 않는다(다음에 다시 찾는다). */
+  function adopt(next) {
+    if (running || !((next.checked_at || 0) > (M.checked_at || 0))) return false;
+    const lastDay = lastDayOf();
+    const verification = M.verification;
+    M = next;
+    DS.clear();
+    for (const d of M.datasets) DS.set(d.id, d);
+    for (const [id, x] of [...LIVE]) {
+      const d = DS.get(id);
+      const keep = d ? x.t.findIndex((t) => t > d.last_t) : -1;
+      if (keep < 0) { LIVE.delete(id); continue; }
+      for (const k of ["t", "o", "h", "l", "c"]) x[k] = x[k].slice(keep);
+      x.official = null;
+    }
+    if (M.verification !== verification) renderVerification();
+    afterDataChange(lastDay);
+    return true;
+  }
+  function showRefresh(text, bad) {
+    const msg = $("refreshMsg");
+    msg.textContent = text;
+    msg.className = "updmsg" + (bad ? " err" : "");
+    msg.hidden = false;
+  }
+  /* '지금 갱신': 새로 게시된 데이터가 있으면 불러오고, 업비트 최신 1분봉을 이 브라우저에서 바로 받아 공식 4시간봉과 대조한다 */
+  let refreshing = false;
+  async function refreshNow() {
+    if (running || refreshing) return;
+    refreshing = true;
+    const button = $("refreshBtn");
+    button.disabled = true;
+    button.textContent = "받는 중…";
+    const lastDay = lastDayOf();
+    const parts = [];
+    let bad = false;
+    try {
+      try { if (adopt(await fetchManifest())) parts.push("새로 게시된 데이터를 불러왔습니다"); }
+      catch (e) { parts.push("게시된 데이터 목록을 확인하지 못했습니다"); bad = true; }
+      const ids = M.datasets.filter(liveOn).map((d) => d.id);
+      const added = await topUp(ids, getJson, Date.now(), true);
+      await verifyLive(ids);
+      const now = Math.floor(Date.now() / 1000);
+      const ok = ids.filter((id) => !liveErr.has(id));
+      if (ok.length) {
+        const end = Math.min(...ok.map((id) => dataEnd(DS.get(id))));
+        parts.push("업비트 " + whenText(end, now) + "까지" + (ok.some((id) => added[id] > 0) ? "" : "(새 1분봉 없음)"));
+      }
+      const xs = ids.map((id) => [id, LIVE.get(id)]).filter(([, x]) => x && x.official);
+      const differ = xs.filter(([, x]) => x.official.mismatched > 0).map(([id]) => shortName(id));
+      const unchecked = xs.filter(([, x]) => x.official.error).map(([id]) => shortName(id));
+      if (differ.length) parts.push("공식 4시간봉과 다름: " + differ.join(", "));
+      else if (xs.some(([, x]) => x.official.compared > 0)) parts.push("공식 4시간봉 일치");
+      if (unchecked.length) parts.push("공식 4시간봉 대조 못 함: " + unchecked.join(", "));
+      const failed = ids.filter((id) => liveErr.has(id)).map(shortName);
+      if (failed.length) parts.push("받지 못함: " + failed.join(", "));
+      bad = bad || !!(differ.length || unchecked.length || failed.length);
+      showRefresh(whenText(now, now) + " 지금 갱신 · " + parts.join(" · "), bad);
+    } finally {
+      refreshing = false;
+      button.disabled = false;
+      button.textContent = "지금 갱신";
+    }
+    afterDataChange(lastDay);
+  }
+  /* 몇 분마다, 그리고 이 탭으로 돌아올 때: 갱신 차례가 지났는데 아직 반영 전이면 새 게시본을 찾아 불러온다 */
+  let polledAt = 0;
+  async function tick() {
+    const now = Math.floor(Date.now() / 1000);
+    if (!running && !refreshing && autoStatus(now).kind !== "ok" && Date.now() - polledAt > 60000) {
+      polledAt = Date.now();
+      try { if (adopt(await fetchManifest())) showRefresh(whenText(now, now) + " 새로 게시된 데이터를 불러왔습니다", false); }
+      catch (e) { /* 다음에 다시 찾는다 */ }
+    }
+    renderDataStatus();
+  }
+
   // ------------------------------------------------------------------ 시작
   async function init() {
     placeholderKpis();
     try {
-      const response = await fetch("data/manifest.json", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      M = await response.json();
+      M = await fetchManifest();
     } catch (e) {
       $("dataNote").textContent = "데이터 목록을 불러오지 못했습니다";
       showError("데이터 목록(manifest)을 불러오지 못했습니다: " + e.message + ". 새로 고침해 보세요.");
@@ -1683,11 +1788,13 @@
     writeForm(Object.assign({}, ORIGINAL, datasetDefaults(d.id)));
     $("dataNote").textContent = freshnessText();
     renderCompares();
-    renderRuns();
     renderVerification();
-    renderHost();
     renderDataStatus();
-    setInterval(renderDataStatus, 5 * 60 * 1000);       // 열어 둔 채로 시간이 지나도 '다음 갱신'·지연 표시가 맞게
+    try { localStorage.removeItem("turtle-bt-runs-v2"); } catch (e) { /* 예전 '실행 기록' 표가 남긴 값: 더는 쓰지 않는다 */ }
+    $("refreshBtn").hidden = false;
+    $("refreshBtn").addEventListener("click", refreshNow);
+    setInterval(tick, 5 * 60 * 1000);                   // 열어 둔 채로 시간이 지나도 상태가 맞게, 갱신이 올라오면 불러오게
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     $("autoLine").addEventListener("click", () => $("dataSec").scrollIntoView({ behavior: "smooth", block: "start" }));
 
     const narrow = window.matchMedia("(max-width: 900px)");

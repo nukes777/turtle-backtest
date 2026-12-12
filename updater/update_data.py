@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """터틀 백테스트 사이트의 시세 데이터를 최신으로 갱신한다 (파이썬 표준 라이브러리만 사용).
 
-같은 파일을 두 곳에서 쓴다.
-- claude.ai 아티팩트 판: 사이트 주인 계정의 예약 작업이 4시간봉이 끝난 1분 뒤마다(하루 여섯 번) 새 세션을 열고, 그 세션이 아티팩트에서
-  이 파일(updater/update_data.txt)을 내려받아 아래 순서로 실행한다.
-- GitHub Pages 판: 공개 저장소의 GitHub Actions 작업이 scripts/pages.py 로 이 파일(updater/update_data.py)의
-  build() 를 부른다 (github_pages/ 와 docs/github_pages.md).
+GitHub Pages 판 사이트에서 쓴다: 공개 저장소의 GitHub Actions 작업이 4시간봉이 끝난 1분 뒤가 지나면
+scripts/pages.py 로 이 파일(updater/update_data.py)의 build() 를 부른다 (github_pages/ 와 docs/github_pages.md).
+아래 plan·build 명령은 예전 claude.ai 아티팩트 판(삭제됨)의 예약 작업이 쓰던 것으로, 사이트 폴더가 있으면 지금도 그대로 쓸 수 있다.
 저장소가 없는 환경에서도 돌아가야 하므로 다른 모듈을 쓰지 않는다 (시세 파일 형식 TBT3 의 읽기·쓰기도 여기 직접 들어 있다).
 
   1) python3 update_data.py plan --site DIR
        DIR/data/manifest.json 을 읽고 갱신에 필요한 게시 파일 목록(JSON)을 출력한다:
        데이터셋마다 마지막 연도 1분봉 조각, 1시간봉, (선물이면) 펀딩비.
-       세션은 이 파일들을 아티팩트에서 DIR 아래 같은 경로로 내려받는다.
+       (예전 아티팩트 판의 세션은 이 파일들을 아티팩트에서 DIR 아래 같은 경로로 내려받았다.)
   2) python3 update_data.py build --site DIR --out OUT
        새 시세를 받아 조각·1시간봉·펀딩비·manifest 를 다시 만들고 OUT 아래 같은 경로로 쓴다.
        표준 출력(JSON): {"publish": {게시 경로: 로컬 파일}, "remove": [지울 게시 경로], "summary": {...}}
