@@ -27,7 +27,7 @@ scripts/pages.py 로 이 파일(updater/update_data.py)의 build() 를 부른다
 - 업비트는 새로 붙인 구간을 공식 4시간봉과 대조해 결과를 manifest 에 남긴다.
 - 한 데이터셋이 실패해도 나머지는 계속한다. 실패 내용은 summary.errors 와 manifest 에 남는다.
 - 실행할 때마다 manifest 의 update_log 에 한 줄(시각, 데이터셋별 추가 분봉 수, 실패한 데이터셋)을 남긴다.
-  사이트는 이것으로 최근 갱신 기록과 자동 갱신이 멈췄는지를 보여 준다. 최근 LOG_KEEP 개만 둔다.
+  GitHub 작업(pages.py)은 이것으로 두 번 연달아 실패한 데이터셋을 알린다. 최근 LOG_KEEP 개만 둔다.
 """
 from __future__ import annotations
 

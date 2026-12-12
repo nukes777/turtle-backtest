@@ -1338,6 +1338,7 @@
     if (!current) return;
     const result = current.series[0].run;
     const period = tfSeconds(result.params);
+    $("tradeNote").textContent = current.series[0].name + " · " + result.trades.length.toLocaleString("ko-KR") + "건" + (result.open_position ? " · 보유 중" : "");
     const head = el("tr", {}, ["진입", "청산", "보유", "유닛", "진입 판단가", "평균 체결가", "청산 판단가", "구분", "손익률", "손익"].map((t) => el("th", { text: t })));
     let trades = result.trades.slice().reverse();
     if (tradeFilter === "win") trades = trades.filter((t) => t.pnl > 0);
@@ -1450,6 +1451,9 @@
   // ------------------------------------------------------------------ 검증 결과
   async function renderVerification() {
     const box = $("verify");
+    $("verifyTally").replaceChildren();
+    $("verifyIntro").textContent = "";
+    $("verifyAll").hidden = true;
     if (!M.verification) { box.replaceChildren(el("p", { class: "empty", text: "검증 결과 파일이 아직 없습니다." })); return; }
     let v;
     try {
@@ -1476,7 +1480,12 @@
       for (const n of it.notes || []) body.push(el("p", { class: "note", text: n }));
       return el("details", { class: "vitem" }, [head, el("div", { class: "vbody" }, body)]);
     });
-    box.replaceChildren(...(v.intro ? [el("p", { class: "note", text: v.intro })] : []), ...items);
+    $("verifyIntro").textContent = v.intro || "";
+    box.replaceChildren(...items);
+    const tally = {};
+    for (const it of v.items || []) { const k = BADGE[it.status] ? it.status : "info"; tally[k] = (tally[k] || 0) + 1; }
+    $("verifyTally").replaceChildren(...["fail", "pass", "warn", "info"].filter((k) => tally[k])
+      .map((k) => el("span", { class: "badge " + k, text: BADGE[k] + " " + tally[k] })));
     // 모두 펼치기 / 모두 접기: 하나라도 접혀 있으면 펼치고, 다 펼쳐져 있으면 접는다
     const all = $("verifyAll");
     const syncAll = () => { all.textContent = items.some((d) => !d.open) ? "모두 펼치기" : "모두 접기"; };
@@ -1591,16 +1600,6 @@
     return { kind: "late", line: whenText(prev, now) + " 자동 갱신이 반영되지 않았습니다 · " + lastText,
       lead: intro + "되는데, " + whenText(prev, now) + " 갱신이 반영되지 않았습니다(" + lastText + "). GitHub이 붐비면 늦어지기도 하며, 늦어도 다음 실행이 빠진 구간까지 받습니다. " + NOW_HINT };
   }
-  function venueGroups() {
-    const groups = [];
-    for (const d of M.datasets) {
-      const key = d.venue === "업비트" ? "업비트" : d.venue + (d.kind === "perp" ? " 선물" : " 현물");
-      let g = groups.find((x) => x.key === key);
-      if (!g) groups.push(g = { key, ids: [] });
-      g.ids.push(d.id);
-    }
-    return groups;
-  }
   function renderDataStatus() {
     const now = Math.floor(Date.now() / 1000);
     const st = autoStatus(now);
@@ -1657,27 +1656,6 @@
         ? "업비트 종목은 '지금 갱신'을 누르거나 백테스트를 실행하면 위 표의 시각 뒤 1분봉을 업비트에서 바로 이어 받습니다."
         : "이 브라우저에서 이어 받은 1분봉: " + (seen.join(" · ") || "없음") + (failed.length ? " · 받지 못함: " + failed.join(", ") : "");
     }
-
-    const groups = venueGroups();
-    const log = Array.isArray(M.update_log) ? M.update_log.filter((x) => x && typeof x.at === "number").slice(-8).reverse() : [];
-    const head = el("tr", {}, ["시각", ...groups.map((g) => g.key), "결과"]
-      .map((h, i) => el("th", { class: i ? null : "text", text: h })));
-    const fmt = (n) => n.toLocaleString("ko-KR");
-    const body = log.map((row) => {
-      const added = row.added || {};
-      const errs = Array.isArray(row.errors) ? row.errors : [];
-      return el("tr", {}, [
-        el("td", { class: "text", text: kstShort(row.at) }),
-        ...groups.map((g) => {         // 종목마다 더해진 1분봉 수: 같으면 하나, 다르면 범위로
-          const ns = g.ids.filter((id) => id in added).map((id) => Number(added[id]) || 0);
-          const lo = ns.length ? Math.min(...ns) : 0, hi = ns.length ? Math.max(...ns) : 0;
-          return el("td", { text: hi <= 0 ? "–" : lo === hi ? "+" + fmt(hi) + "분" : "+" + fmt(lo) + "~" + fmt(hi) + "분" });
-        }),
-        el("td", { class: "text " + (errs.length ? "bad" : "ok"), text: errs.length ? "실패: " + errs.map(shortName).join(", ") : "정상" }),
-      ]);
-    });
-    if (!body.length) body.push(el("tr", {}, [el("td", { class: "text", colspan: String(groups.length + 2), text: "기록이 아직 없습니다" })]));
-    $("logTable").replaceChildren(head, ...body);
   }
 
   // ------------------------------------------------------------------ 새 게시본 불러오기와 '지금 갱신'
@@ -1795,7 +1773,7 @@
     $("refreshBtn").addEventListener("click", refreshNow);
     setInterval(tick, 5 * 60 * 1000);                   // 열어 둔 채로 시간이 지나도 상태가 맞게, 갱신이 올라오면 불러오게
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
-    $("autoLine").addEventListener("click", () => $("dataSec").scrollIntoView({ behavior: "smooth", block: "start" }));
+    $("autoLine").addEventListener("click", () => { $("dataSec").open = true; $("dataSec").scrollIntoView({ behavior: "smooth", block: "start" }); });
 
     const narrow = window.matchMedia("(max-width: 900px)");
     $("settings").open = !narrow.matches;

@@ -1,5 +1,5 @@
 <title>터틀 봇 백테스트</title>
-<meta name="claude:search" content="업비트 터틀 트레이딩 봇의 매매 규칙을 1분봉으로 다시 돌려 보는 백테스트 페이지입니다. 거래소·종목·기간과 진입·청산·유닛 설정을 바꿔 실행하면 자산 추이, 낙폭, 연도별 수익률, 거래 목록을 보여 주고 바이낸스 현물·무기한 선물과 나란히 비교합니다. 시세는 정해진 시각마다 자동으로 갱신되며, 갱신 상태와 기록, 원본 봇과의 검증 결과도 함께 봅니다. 퀀트 백테스터, 트레이딩 전략 시뮬레이터와 비슷합니다.">
+<meta name="claude:search" content="업비트 터틀 트레이딩 봇의 매매 규칙을 1분봉으로 다시 돌려 보는 백테스트 페이지입니다. 거래소·종목·기간과 진입·청산·유닛 설정을 바꿔 실행하면 자산 추이, 낙폭, 연도별 수익률, 거래 목록을 보여 주고 바이낸스 현물·무기한 선물과 나란히 비교합니다. 시세는 정해진 시각마다 자동으로 갱신되며, 갱신 상태와 원본 봇과의 검증 결과도 함께 봅니다. 거래 내역·데이터 갱신·검증·계산 방법은 접혀 있어 눌러서 펼칩니다. 퀀트 백테스터, 트레이딩 전략 시뮬레이터와 비슷합니다.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -205,14 +205,24 @@ tr.fills > td { background: var(--wash); white-space: normal; text-align: left; 
 .warnline { font-size: 12px; color: var(--warn); display: grid; gap: 2px; }
 .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
 .verify { display: grid; gap: 8px; }
-.vtools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.vtools { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.vtools .note { flex: 1 1 32ch; }
+/* 아래쪽 참고 섹션(거래 내역·데이터 갱신·검증·계산 방법): 제목과 한 줄 요약으로 접혀 있고 누르면 펼쳐진다 */
+.fold { min-width: 0; }
+.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 12px; padding: 14px 16px; border-radius: var(--radius); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:hover { background: var(--wash); }
+.fold[open] > summary { border-radius: var(--radius) var(--radius) 0 0; }
+.fold-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.fold > .panel { padding-top: 2px; }
+.vtally { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 /* 검증 항목: 제목·판정 한 줄로 접혀 있고 누르면 펼쳐진다 */
 .vitem { border: 1px solid var(--line); border-radius: 8px; }
 .vitem > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 7px; }
 .vitem > summary::-webkit-details-marker { display: none; }
-.vitem > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 0 1px;
+.vitem > summary::before, .fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 0 1px;
   border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
-.vitem[open] > summary::before { transform: rotate(45deg); }
+.vitem[open] > summary::before, .fold[open] > summary::before { transform: rotate(45deg); }
 .vitem > summary:hover { background: var(--wash); }
 .vitem[open] > summary { border-radius: 7px 7px 0 0; }
 .vhead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-width: 0; }
@@ -226,7 +236,7 @@ tr.fills > td { background: var(--wash); white-space: normal; text-align: left; 
 .badge.info { color: var(--muted); }
 .vbody details > summary { font-size: 12px; color: var(--ink-2); cursor: pointer; }
 .vbody details .tablebox { margin-top: 6px; }
-@media (prefers-reduced-motion: reduce) { .vitem > summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .vitem > summary::before, .fold > summary::before { transition: none; } }
 .updmsg { font-size: 12px; color: var(--ink-2); max-width: 48ch; text-align: right; }
 .updmsg.err { color: var(--gain); }
 .autolink { font: inherit; font-size: 12px; color: var(--ink-2); background: none; border: 0; padding: 2px 0; cursor: pointer;
@@ -452,64 +462,69 @@ td.bad { color: var(--gain); }
         <dl class="stats" id="stats"></dl>
       </section>
 
-      <section class="card panel dim">
-        <div class="panel-head">
-          <h2>거래 내역</h2>
+      <details class="card fold dim" id="tradeSec">
+        <summary><span class="fold-head"><h2>거래 내역</h2><span class="note" id="tradeNote"></span></span></summary>
+        <div class="panel">
           <div class="chips" id="tradeFilter" role="group" aria-label="거래 거르기">
             <button type="button" class="chip" data-f="all" aria-pressed="true">전체</button>
             <button type="button" class="chip" data-f="win" aria-pressed="false">이익</button>
             <button type="button" class="chip" data-f="loss" aria-pressed="false">손실</button>
             <button type="button" class="chip" data-f="same" aria-pressed="false">한 신호봉 안에서 진입·청산</button>
           </div>
+          <p class="note">행을 누르면 판단 근거가 펼쳐집니다: 그 신호봉의 지표, 기준가, 판단가와 체결가, 그 순간의 1분봉. 시각은 한국 시각입니다.</p>
+          <div class="tablebox scroll"><table id="tradeTable"></table></div>
         </div>
-        <p class="note">행을 누르면 판단 근거가 펼쳐집니다: 그 신호봉의 지표, 기준가, 판단가와 체결가, 그 순간의 1분봉. 시각은 한국 시각입니다.</p>
-        <div class="tablebox scroll"><table id="tradeTable"></table></div>
-      </section>
+      </details>
 
-      <section class="card panel" id="dataSec">
-        <div class="panel-head"><h2>데이터 갱신</h2><span class="note" id="dataSecNote"></span></div>
-        <p class="autolead" id="autoLead">갱신 정보를 불러오는 중</p>
-        <div class="tablebox"><table id="dataTable"></table></div>
-        <p class="note livenote" id="liveNote" hidden></p>
-        <h3>최근 갱신 기록</h3>
-        <div class="tablebox"><table id="logTable"></table></div>
-        <div class="about">
-          <ul>
-            <li><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 10분마다 확인해, 4시간봉이 끝난 1분 뒤(한국 시각 01:01, 05:01, 09:01, 13:01, 17:01, 21:01)가 지나면 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. GitHub 예약 실행은 붐비면 한 시간 넘게 늦기도 해서 하루 여섯 번만 예약하지 않고 자주 확인합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 열어 둔 페이지도 갱신이 올라오면 알아서 불러옵니다.</li>
-            <li><b>검사</b>: 시각 순서·가격 범위·바이낸스 체크섬을 확인하고, 업비트 새 구간은 공식 4시간봉과 대조합니다. 이미 있던 과거 시세는 바꾸지 않고, 한 데이터셋이 실패해도 나머지는 갱신합니다.</li>
-            <li><b>지금 갱신</b>: 위쪽의 '지금 갱신'을 누르면 새로 게시된 데이터가 있으면 불러오고, 업비트 공개 시세 API에서 그 시각까지의 완성된 1분봉을 이 브라우저가 바로 받아 공식 4시간봉과 대조합니다. 백테스트를 실행할 때도 같은 일을 합니다. 받은 봉은 이 페이지 안에서만 쓰고(최대 이틀 치), 자동 갱신과 같은 규칙이라 같은 봉이면 계산 결과도 같습니다. 몇 년 치 기록은 위 작업이 미리 받아 검사해 둔 파일을 쓰고, 바이낸스는 아래 이유로 자동 갱신 때만 늘어납니다.</li>
-            <li><b>바이낸스가 늦는 이유</b>: 작업 서버에서는 바이낸스 실시간 API가 막혀 있어 하루 단위 공개 파일만 씁니다. 현물은 보통 다음 날 11~12시, 선물은 17~18시(한국 시각)쯤 공개되므로 바이낸스 시세는 전날이나 그 전날까지 들어 있습니다.</li>
-            <li><b>갱신이 멈추면</b>: GitHub 정책상 공개 저장소에 60일 동안 활동이 없으면 예약 실행이 꺼질 수 있습니다. 그러면 위 상태 줄에 멈췄다고 표시되고, 저장소 주인이 Actions 탭에서 이 작업을 다시 켜면(Enable workflow) 다음 실행이 빠진 기간까지 받습니다. 그동안에도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 업비트는 '지금 갱신'으로 최근 이틀 치까지 받을 수 있습니다.</li>
-          </ul>
+      <details class="card fold" id="dataSec">
+        <summary><span class="fold-head"><h2>데이터 갱신</h2><span class="note" id="dataSecNote"></span></span></summary>
+        <div class="panel">
+          <p class="autolead" id="autoLead">갱신 정보를 불러오는 중</p>
+          <div class="tablebox"><table id="dataTable"></table></div>
+          <p class="note livenote" id="liveNote" hidden></p>
+          <div class="about">
+            <ul>
+              <li><b>자동 갱신</b>: 이 사이트가 들어 있는 GitHub 저장소의 Actions 작업이 10분마다 확인해, 4시간봉이 끝난 1분 뒤(한국 시각 01:01, 05:01, 09:01, 13:01, 17:01, 21:01)가 지나면 업비트 공개 시세 API에서 마지막 시각 이후의 1분봉을, 바이낸스 공개 데이터 저장소에서 새로 공개된 날의 1분봉과 펀딩비를 받아 사이트를 다시 게시합니다. GitHub 예약 실행은 붐비면 한 시간 넘게 늦기도 해서 하루 여섯 번만 예약하지 않고 자주 확인합니다. 공개 저장소의 GitHub Actions와 Pages만으로 돌아가므로 비용이 들지 않고 Claude와도 상관없습니다. 열어 둔 페이지도 갱신이 올라오면 알아서 불러옵니다.</li>
+              <li><b>검사</b>: 시각 순서·가격 범위·바이낸스 체크섬을 확인하고, 업비트 새 구간은 공식 4시간봉과 대조합니다. 이미 있던 과거 시세는 바꾸지 않고, 한 데이터셋이 실패해도 나머지는 갱신합니다.</li>
+              <li><b>지금 갱신</b>: 위쪽의 '지금 갱신'을 누르면 새로 게시된 데이터가 있으면 불러오고, 업비트 공개 시세 API에서 그 시각까지의 완성된 1분봉을 이 브라우저가 바로 받아 공식 4시간봉과 대조합니다. 백테스트를 실행할 때도 같은 일을 합니다. 받은 봉은 이 페이지 안에서만 쓰고(최대 이틀 치), 자동 갱신과 같은 규칙이라 같은 봉이면 계산 결과도 같습니다. 몇 년 치 기록은 위 작업이 미리 받아 검사해 둔 파일을 쓰고, 바이낸스는 아래 이유로 자동 갱신 때만 늘어납니다.</li>
+              <li><b>바이낸스가 늦는 이유</b>: 작업 서버에서는 바이낸스 실시간 API가 막혀 있어 하루 단위 공개 파일만 씁니다. 현물은 보통 다음 날 11~12시, 선물은 17~18시(한국 시각)쯤 공개되므로 바이낸스 시세는 전날이나 그 전날까지 들어 있습니다.</li>
+              <li><b>갱신이 멈추면</b>: GitHub 정책상 공개 저장소에 60일 동안 활동이 없으면 예약 실행이 꺼질 수 있습니다. 그러면 위 상태 줄에 멈췄다고 표시되고, 저장소 주인이 Actions 탭에서 이 작업을 다시 켜면(Enable workflow) 다음 실행이 빠진 기간까지 받습니다. 그동안에도 사이트는 마지막으로 받은 날짜까지의 데이터로 그대로 동작하고, 업비트는 '지금 갱신'으로 최근 이틀 치까지 받을 수 있습니다.</li>
+            </ul>
+          </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card panel">
-        <div class="panel-head"><h2>검증</h2><div class="vtools"><span class="note" id="verifyNote"></span><button type="button" class="chip" id="verifyAll" hidden>모두 펼치기</button></div></div>
-        <div class="verify" id="verify"><p class="empty">검증 결과를 불러오는 중</p></div>
-      </section>
-
-      <section class="card panel">
-        <h2>계산 방법과 한계</h2>
-        <div class="about">
-          <p>원본 봇 파일(<span class="num">upbit_turtle.py</span>)의 매매 규칙을 그대로 옮긴 엔진입니다. 원본 코드를 고치지 않고 실제 1분봉 가격 흐름 위에서 돌린 주문과 이 엔진의 주문이 순서·가격·금액까지 일치하는지 대조했습니다(아래 검증).</p>
-          <ul>
-            <li><b>지표</b>: 신호봉(기본 4시간봉, 한국 시각 01·05·09·13·17·21시 시작)이 바뀔 때마다 다시 계산합니다. 돌파·정리 기준에는 원본처럼 막 시작한 봉의 시가가 들어가고, N은 완성된 봉까지의 20봉 ATR(와일더 방식)입니다.</li>
-            <li><b>판단 단위</b>: 지표는 신호봉마다 바뀌지만 진입·추가매수·손절·정리 판단은 1분봉마다 합니다. 한 신호봉 안에서 진입했다가 손절되는 경우도 그대로 잡힙니다.</li>
-            <li><b>진입</b>: 가격이 진입 기준을 넘으면 1유닛 매수. 1유닛 = 현금 × min(위험 비율 ÷ (N ÷ 가격), 1 ÷ 최대 유닛).</li>
-            <li><b>추가매수</b>: 최초 진입가에서 간격 × N씩 오를 때마다 추가하고, 손절가를 그 가격 − 손절 거리 × N으로 올립니다.</li>
-            <li><b>청산</b>: 손절가와 정리가(정리 기간 최저가) 중 높은 값 아래로 내려가면 전량 매도. 최대 유닛이 된 다음 봉부터 정리가를 봉마다 갱신합니다.</li>
-            <li><b>체결</b>: 기준가를 넘는 순간의 가격으로 판단하고 슬리피지만큼 불리하게 체결합니다. 1분봉 안에서는 양봉이면 시가→저가→고가→종가, 음봉이면 시가→고가→저가→종가 순서로 움직였다고 봅니다. 수수료는 매수·매도마다 붙습니다.</li>
-            <li><b>무기한 선물</b>: 교차 증거금 롱 포지션입니다. 1유닛 주문액(명목)은 현물 1유닛 × 레버리지이고, 수수료는 체결 명목가에 붙습니다. 펀딩비는 8시간마다 보유 수량 × 가격 × 펀딩비율만큼 주고받습니다. 강제청산은 (지갑 잔고 + 평가 손익)이 유지증거금(명목 × 유지증거금률) 아래로 내려가는 가격에서 일어나며, 이때 계정 잔고를 모두 잃고 거래를 멈춥니다. 바이낸스의 단계별 유지증거금률 대신 하나의 비율을 씁니다.</li>
-            <li><b>단순 보유</b>: 시작 시점에 초기 자본 전액을 같은 비용으로 사서 끝까지 들고 있는 경우입니다. 선물 보유는 같은 레버리지와 펀딩비·강제청산을 적용합니다. 1배 선물 보유도 오랜 기간 펀딩비가 지갑 잔고에서 빠져나가면 큰 하락 때 강제청산될 수 있습니다.</li>
-            <li><b>통화</b>: 업비트는 원화, 바이낸스는 USDT 기준입니다. 서로 다른 통화의 결과는 수익률(시작 = 100)로 비교하세요. 원화 결과에는 환율과 김치 프리미엄 변동이 함께 들어 있습니다.</li>
-            <li><b>다루지 않는 것</b>: API 장애·재시작·주문 실패 같은 운영 중 사고, 호가창 깊이에 따른 체결 지연. 원본의 5회 분할 매도는 한 번의 매도로 계산합니다(금액은 같음).</li>
-            <li><b>시세</b>: 업비트는 공개 시세 API의 1분봉(거래가 없던 분은 봉이 없음), 바이낸스는 공개 데이터 저장소(data.binance.vision)의 1분봉과 월별 펀딩비입니다. 바이낸스 실시간 API는 이 서버 위치에서 막혀 있어, 바이낸스 시세는 보통 전날(UTC)까지 있습니다.</li>
-          </ul>
-          <p>이 페이지는 과거 데이터로 규칙을 재현한 연구용 도구입니다. 과거 성과가 미래 수익을 보장하지 않으며, 투자 권유가 아닙니다.</p>
-          <p class="muted" id="sourceNote"></p>
+      <details class="card fold" id="verifySec">
+        <summary><span class="fold-head"><h2>검증</h2><span class="vtally" id="verifyTally"></span><span class="note" id="verifyNote"></span></span></summary>
+        <div class="panel">
+          <div class="vtools"><p class="note" id="verifyIntro"></p><button type="button" class="chip" id="verifyAll" hidden>모두 펼치기</button></div>
+          <div class="verify" id="verify"><p class="empty">검증 결과를 불러오는 중</p></div>
         </div>
-      </section>
+      </details>
+
+      <details class="card fold" id="methodSec">
+        <summary><span class="fold-head"><h2>계산 방법과 한계</h2></span></summary>
+        <div class="panel">
+          <div class="about">
+            <p>원본 봇 파일(<span class="num">upbit_turtle.py</span>)의 매매 규칙을 그대로 옮긴 엔진입니다. 원본 코드를 고치지 않고 실제 1분봉 가격 흐름 위에서 돌린 주문과 이 엔진의 주문이 순서·가격·금액까지 일치하는지 대조했습니다(위 검증).</p>
+            <ul>
+              <li><b>지표</b>: 신호봉(기본 4시간봉, 한국 시각 01·05·09·13·17·21시 시작)이 바뀔 때마다 다시 계산합니다. 돌파·정리 기준에는 원본처럼 막 시작한 봉의 시가가 들어가고, N은 완성된 봉까지의 20봉 ATR(와일더 방식)입니다.</li>
+              <li><b>판단 단위</b>: 지표는 신호봉마다 바뀌지만 진입·추가매수·손절·정리 판단은 1분봉마다 합니다. 한 신호봉 안에서 진입했다가 손절되는 경우도 그대로 잡힙니다.</li>
+              <li><b>진입</b>: 가격이 진입 기준을 넘으면 1유닛 매수. 1유닛 = 현금 × min(위험 비율 ÷ (N ÷ 가격), 1 ÷ 최대 유닛).</li>
+              <li><b>추가매수</b>: 최초 진입가에서 간격 × N씩 오를 때마다 추가하고, 손절가를 그 가격 − 손절 거리 × N으로 올립니다.</li>
+              <li><b>청산</b>: 손절가와 정리가(정리 기간 최저가) 중 높은 값 아래로 내려가면 전량 매도. 최대 유닛이 된 다음 봉부터 정리가를 봉마다 갱신합니다.</li>
+              <li><b>체결</b>: 기준가를 넘는 순간의 가격으로 판단하고 슬리피지만큼 불리하게 체결합니다. 1분봉 안에서는 양봉이면 시가→저가→고가→종가, 음봉이면 시가→고가→저가→종가 순서로 움직였다고 봅니다. 수수료는 매수·매도마다 붙습니다.</li>
+              <li><b>무기한 선물</b>: 교차 증거금 롱 포지션입니다. 1유닛 주문액(명목)은 현물 1유닛 × 레버리지이고, 수수료는 체결 명목가에 붙습니다. 펀딩비는 8시간마다 보유 수량 × 가격 × 펀딩비율만큼 주고받습니다. 강제청산은 (지갑 잔고 + 평가 손익)이 유지증거금(명목 × 유지증거금률) 아래로 내려가는 가격에서 일어나며, 이때 계정 잔고를 모두 잃고 거래를 멈춥니다. 바이낸스의 단계별 유지증거금률 대신 하나의 비율을 씁니다.</li>
+              <li><b>단순 보유</b>: 시작 시점에 초기 자본 전액을 같은 비용으로 사서 끝까지 들고 있는 경우입니다. 선물 보유는 같은 레버리지와 펀딩비·강제청산을 적용합니다. 1배 선물 보유도 오랜 기간 펀딩비가 지갑 잔고에서 빠져나가면 큰 하락 때 강제청산될 수 있습니다.</li>
+              <li><b>통화</b>: 업비트는 원화, 바이낸스는 USDT 기준입니다. 서로 다른 통화의 결과는 수익률(시작 = 100)로 비교하세요. 원화 결과에는 환율과 김치 프리미엄 변동이 함께 들어 있습니다.</li>
+              <li><b>다루지 않는 것</b>: API 장애·재시작·주문 실패 같은 운영 중 사고, 호가창 깊이에 따른 체결 지연. 원본의 5회 분할 매도는 한 번의 매도로 계산합니다(금액은 같음).</li>
+              <li><b>시세</b>: 업비트는 공개 시세 API의 1분봉(거래가 없던 분은 봉이 없음), 바이낸스는 공개 데이터 저장소(data.binance.vision)의 1분봉과 월별 펀딩비입니다. 바이낸스 실시간 API는 이 서버 위치에서 막혀 있어, 바이낸스 시세는 보통 전날(UTC)까지 있습니다.</li>
+            </ul>
+            <p>이 페이지는 과거 데이터로 규칙을 재현한 연구용 도구입니다. 과거 성과가 미래 수익을 보장하지 않으며, 투자 권유가 아닙니다.</p>
+            <p class="muted" id="sourceNote"></p>
+          </div>
+        </div>
+      </details>
     </main>
   </div>
 </div>
